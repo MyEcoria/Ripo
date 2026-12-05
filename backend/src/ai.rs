@@ -52,6 +52,22 @@ fn ai_failed(detail: &str) -> String {
     AI_FAILED.to_string()
 }
 
+/// Texte de la réponse : tous les blocs « text » mis bout à bout.
+/// Le modèle peut commencer par un bloc « thinking » : lire seulement le premier bloc renvoyait une chaîne vide.
+fn response_text(v: &Value) -> String {
+    v["content"]
+        .as_array()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter(|b| b["type"] == "text")
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default()
+}
+
 impl Ai {
     pub fn from_env() -> Ai {
         Ai {
@@ -104,7 +120,7 @@ impl Ai {
         if !status.is_success() {
             return Err(ai_failed(&format!("API {status}: {v}")));
         }
-        Ok(v["content"][0]["text"].as_str().unwrap_or("").to_string())
+        Ok(response_text(&v))
     }
 
     /// Transcrit une page manuscrite ou imprimée (data URL base64).
@@ -344,6 +360,22 @@ pub fn score_answer(answer: &str, copy: &str, secs: u32, limit: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_text_skips_thinking_blocks() {
+        let v = json!({ "content": [
+            { "type": "thinking", "thinking": "" },
+            { "type": "text", "text": "Le travail " },
+            { "type": "text", "text": "rend-il libre ?" }
+        ]});
+        assert_eq!(response_text(&v), "Le travail rend-il libre ?");
+    }
+
+    #[test]
+    fn response_text_handles_plain_and_missing_content() {
+        assert_eq!(response_text(&json!({ "content": [{ "type": "text", "text": "ok" }] })), "ok");
+        assert_eq!(response_text(&json!({})), "");
+    }
 
     #[test]
     fn sentences_split_on_all_terminators() {
