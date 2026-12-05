@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { post } from "../api";
+import { api, post } from "../api";
 import { Back, Heart, Loading, Phone, Ripo } from "../ui";
 
 interface HuntState {
@@ -20,6 +20,7 @@ export default function Chasse() {
   const [choice, setChoice] = useState<{ index: number; word: string; options: string[] } | null>(null);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
+  const [devoir, setDevoir] = useState("");
 
   const load = async () => {
     setError("");
@@ -32,6 +33,9 @@ export default function Chasse() {
     }
   };
   useEffect(() => { load(); }, [id]);
+  useEffect(() => {
+    api(`/assignments/${id}/status`).then((st) => setDevoir(`${st.assignment.kind} : ${st.assignment.title}`)).catch(() => {});
+  }, [id]);
 
   if (!h) return error ? <Phone><Back to={`/eleve/devoir/${id}/jeux`} /><div className="err">{error}</div></Phone> : <Loading />;
   const live = !h.finished;
@@ -76,6 +80,7 @@ export default function Chasse() {
       </div>
       <section className="pg-main">
       <h1 style={{ fontSize: 32, lineHeight: 1.1, fontWeight: 800 }}>Chasse à l'erreur</h1>
+      {devoir && <div className="small" style={{ lineHeight: 1.35 }}>Ton devoir · {devoir}</div>}
       <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45 }}>Touche les 3 mots fautifs. Une erreur de ta part ou un indice coûte un cœur.</p>
 
       <div className="words" role="group" aria-label="Extrait de ta copie">
@@ -95,7 +100,7 @@ export default function Chasse() {
           </>
         )}
         <div className="row" style={{ gap: 10, minHeight: 64 }}>
-          <Ripo mood={h.won ? "win" : "hunt"} size={64} />
+          <Ripo mood={h.won ? "win" : h.finished ? "oops" : "think"} size={64} />
           <div style={{ flex: 1, fontSize: 15, lineHeight: 1.45, fontWeight: 500 }}>
             {h.finished && !h.won ? "Plus de cœurs ! Ton extrait change si tu rejoues." : feedback || "À toi de jouer !"}
           </div>
@@ -104,7 +109,7 @@ export default function Chasse() {
         {h.won && (
           <>
             <Link className="btn yellow" to={`/eleve/devoir/${id}/coffre`}>Ouvrir mon coffre</Link>
-            <Link className="btn" to={`/eleve/devoir/${id}/jeux`}>Retour à la salle de jeux</Link>
+            <Link className="btn ghost" to={`/eleve/devoir/${id}/jeux`}>Retour à la salle de jeux</Link>
           </>
         )}
         {h.finished && !h.won && <button className="btn yellow" onClick={load}>Rejouer la chasse</button>}

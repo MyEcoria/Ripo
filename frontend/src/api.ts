@@ -40,6 +40,8 @@ export interface User {
   xp_per_level: number;
   streak: number;
   badges: string[];
+  subject: string;
+  school: string;
 }
 
 export interface Assignment {

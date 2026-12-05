@@ -75,7 +75,7 @@ export default function Photos() {
         <Back to="/eleve" light />
         <h1 style={{ fontSize: 24 }}>Montre ta copie</h1>
       </div>
-      <p className="muted" style={{ margin: 0, color: "#d9d4f5" }}>Une photo par page, bien à plat et bien éclairée.</p>
+      <p style={{ margin: 0, fontSize: 15, color: "#d9d4f5" }}>Une photo par page, bien à plat et bien éclairée.</p>
       </div>
       <section className="pg-main">
       <div className="paper" style={{ minHeight: 280 }}>
@@ -93,13 +93,13 @@ export default function Photos() {
         {pages.map((_, i) => (
           <button key={i} className={`thumb ${i === view ? "on" : ""}`} aria-label={`Voir la page ${i + 1}`} aria-pressed={i === view} onClick={() => setView(i)}>{i + 1}</button>
         ))}
-        {pages.length > 0 && !sent && <button className="link" style={{ marginLeft: "auto", flex: "none" }} onClick={remove}>Supprimer la page</button>}
+        {pages.length > 0 && !sent && <button className="link" style={{ marginLeft: "auto", flex: "none", fontSize: 14 }} onClick={remove}>Supprimer la page</button>}
       </div>
       {!sent ? (
         <div className="col center">
           <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={add} />
           <button className="shutter" aria-label="Prendre une photo de la page" onClick={() => file.current?.click()} />
-          <div className="muted" style={{ color: "#d9d4f5" }} aria-live="polite">
+          <div style={{ fontSize: 14, color: "#d9d4f5" }} aria-live="polite">
             {pages.length === 0 ? "Touche le bouton pour la page 1" : pages.length < 8 ? "Touche à nouveau pour ajouter une page" : "8 pages au maximum"}
           </div>
           {manual && (
@@ -108,7 +108,7 @@ export default function Photos() {
             </button>
           )}
           <div className="err" aria-live="polite">{error}</div>
-          <button className="btn" style={{ alignSelf: "stretch", minHeight: 54, borderRadius: 18, fontSize: 17, background: pages.length ? "var(--yellow)" : "#a9a4c4", border: "none" }} disabled={!pages.length || sending} onClick={send}>
+          <button className="btn" style={{ alignSelf: "stretch", minHeight: 54, borderRadius: 18, fontSize: 17, background: pages.length ? "var(--yellow)" : "#A9A4C4", border: "none" }} disabled={!pages.length || sending} onClick={send}>
             {sending ? "Lecture de ta copie…" : pages.length === 0 ? "Aucune page pour l’instant" : `Envoyer ma copie (${pages.length} page${pages.length > 1 ? "s" : ""})`}
           </button>
         </div>
