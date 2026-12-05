@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, getToken, post, setToken, type User } from "./api";
+import { api, ApiError, getToken, post, setToken, type User } from "./api";
 
 export interface RegisterInput {
   first_name: string;
@@ -23,16 +23,42 @@ interface Ctx {
 const AuthCtx = createContext<Ctx>(null as unknown as Ctx);
 export const useAuth = () => useContext(AuthCtx);
 
+const USER = "ripo_user";
+
+/** Profil gardé du dernier lancement, pour afficher l'app sans attendre le serveur. */
+function cachedUser(): User | null {
+  if (!getToken()) return null;
+  try {
+    return JSON.parse(localStorage.getItem(USER) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** Garde (ou efface) le profil pour le prochain lancement. */
+function keepUser(u: User | null) {
+  if (u) localStorage.setItem(USER, JSON.stringify(u));
+  else localStorage.removeItem(USER);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(!!getToken());
+  const [user, setUserState] = useState<User | null>(cachedUser);
+  const [loading, setLoading] = useState(() => !!getToken() && !cachedUser());
+
+  const setUser = (u: User | null) => {
+    keepUser(u);
+    setUserState(u);
+  };
 
   const refresh = async () => {
     try {
       setUser(await api<User>("/me"));
-    } catch {
-      setToken(null);
-      setUser(null);
+    } catch (err) {
+      // Hors ligne ou serveur lent : on garde la session ; seul un refus la ferme.
+      if (err instanceof ApiError && err.status === 401) {
+        setToken(null);
+        setUser(null);
+      }
     }
   };
 

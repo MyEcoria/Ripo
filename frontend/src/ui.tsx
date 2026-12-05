@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useAuth } from "./auth";
 
 export type Mood = "happy" | "duel" | "win" | "think" | "oops";
@@ -194,7 +194,19 @@ export function XpCard({ xp, level, inLevel, per }: { xp?: number; level: number
 }
 
 /** `page` choisit la mise en page desktop : "split" (colonnes), "stage" (contenu centré). */
+const BAR_COLORS = { light: "#f5f3ff", dark: "#17132e", violet: "#5b3df5" } as const;
+
+/** Colore la barre d'état du téléphone (PWA) comme le fond de la page, puis la remet en clair. */
+function useBarColor(tone: keyof typeof BAR_COLORS) {
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    meta?.setAttribute("content", BAR_COLORS[tone]);
+    return () => meta?.setAttribute("content", BAR_COLORS.light);
+  }, [tone]);
+}
+
 export function Phone({ children, tone, page }: { children: ReactNode; tone?: "dark" | "violet"; page?: string }) {
+  useBarColor(tone ?? "light");
   return (
     <div className={`shell ${tone ?? ""}`}>
       <main className={`phone ${page ?? ""}`}>{children}</main>
