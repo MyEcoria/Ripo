@@ -82,6 +82,14 @@ button, input, select, textarea { font-family: inherit; color: var(--ink); }
 .paper .cam[hidden] { display: none; }
 /* Photo prise : même place et même cadrage que l'aperçu de la caméra. */
 .paper .cam.shot { object-fit: contain; background: #fff; }
+.paper .cam.snap { animation: snap-in 0.7s ease-out; }
+.paper > .flash { position: absolute; inset: 0; border-radius: 20px; background: #fff; pointer-events: none; animation: flash 0.35s ease-out forwards; }
+.thumb.new { animation: pop 0.4s ease-out; }
+.shutter:active { transform: scale(0.9); }
+.shutter { transition: transform 0.1s; }
+@keyframes flash { from { opacity: 0.95; } to { opacity: 0; } }
+@keyframes snap-in { 0% { transform: scale(1); } 15% { transform: scale(0.94); } 100% { transform: scale(1); } }
+@keyframes pop { 0% { transform: scale(0.4); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
 .paper > .cam-msg { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 18px; color: #fff; font-weight: 700; background: none; }
 .thumbs { display: flex; gap: 8px; overflow-x: auto; min-height: 60px; align-items: center; }
 .thumb { flex: none; width: 46px; height: 58px; border-radius: 8px; border: 3px solid #fff; background: #fff; font-weight: 700; font-size: 17px; cursor: pointer; }

@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { post } from "../api";
 import { toJpeg, useCamera } from "../camera";
@@ -7,6 +7,22 @@ import { Back, Phone } from "../ui";
 interface Page { image?: string; text?: string }
 
 const MAX_PAGES = 8;
+const SNAP_MS = 700;
+
+/** Retour de capture : la photo reste figée un instant, avec un flash et une vibration. */
+function useSnap() {
+  const [snap, setSnap] = useState<{ image: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!snap) return;
+    const t = setTimeout(() => setSnap(null), SNAP_MS);
+    return () => clearTimeout(t);
+  }, [snap]);
+  const show = (image: string, n: number) => {
+    navigator.vibrate?.(40);
+    setSnap({ image, n });
+  };
+  return { snap, show };
+}
 
 /** Lit une photo choisie dans la galerie et la réduit (JPEG, 1600 px max). */
 function shrink(file: File): Promise<string> {
@@ -40,6 +56,7 @@ export default function Photos() {
   const [manual, setManual] = useState(false);
   const cam = useCamera(!sent);
   const live = cam.status === "live";
+  const { snap, show } = useSnap();
 
   const addImage = (image: string) => {
     if (pages.length >= MAX_PAGES) return;
@@ -62,8 +79,9 @@ export default function Photos() {
     if (pages.length >= MAX_PAGES) return;
     if (view !== "cam") return setView("cam");
     const image = cam.capture();
-    if (image) addImage(image);
-    else file.current?.click();
+    if (!image) return file.current?.click();
+    addImage(image);
+    show(image, pages.length + 1);
   };
 
   const remove = () => {
@@ -116,6 +134,12 @@ export default function Photos() {
       <section className="pg-main">
       <div className="paper" style={{ minHeight: 280 }}>
         <video ref={cam.video} className="cam" autoPlay playsInline muted hidden={!showCam || !live} aria-label="Image de la caméra" />
+        {showCam && snap && (
+          <>
+            <img key={snap.n} className="cam shot snap" src={snap.image} alt="" />
+            <div key={`f${snap.n}`} className="flash" aria-hidden="true" />
+          </>
+        )}
         {showCam && !live && (
           <div className="cam-msg">{cam.status === "starting" ? "Ouverture de la caméra…" : "Caméra indisponible : autorise-la dans ton navigateur, ou choisis une photo avec le bouton."}</div>
         )}
@@ -135,7 +159,7 @@ export default function Photos() {
       <div className="thumbs">
         {!sent && <button className={`thumb ${view === "cam" ? "on" : ""}`} aria-label="Revenir à la caméra" aria-pressed={view === "cam"} onClick={() => setView("cam")}>+</button>}
         {pages.map((_, i) => (
-          <button key={i} className={`thumb ${i === view ? "on" : ""}`} aria-label={`Voir la page ${i + 1}`} aria-pressed={i === view} onClick={() => setView(i)}>{i + 1}</button>
+          <button key={i} className={`thumb ${i === view ? "on" : ""} ${snap && snap.n === i + 1 ? "new" : ""}`} aria-label={`Voir la page ${i + 1}`} aria-pressed={i === view} onClick={() => setView(i)}>{i + 1}</button>
         ))}
         {view !== "cam" && !sent && <button className="link" style={{ marginLeft: "auto", flex: "none" }} onClick={remove}>Supprimer la page</button>}
       </div>
@@ -143,7 +167,7 @@ export default function Photos() {
         <div className="col center">
           <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
           <button className="shutter" aria-label={view === "cam" ? "Prendre une photo de la page" : "Revenir à la caméra"} onClick={shoot} disabled={pages.length >= MAX_PAGES} />
-          <div className="muted" style={{ color: "#d9d4f5" }} aria-live="polite">{hint(pages.length, live)}</div>
+          <div className="muted" style={{ color: snap ? "var(--yellow)" : "#d9d4f5", fontWeight: snap ? 700 : undefined }} aria-live="polite">{snap ? `Page ${snap.n} prise !` : hint(pages.length, live)}</div>
           {manual && pages.length < MAX_PAGES && (
             <button className="link" onClick={addText}>
               Saisir le texte d’une page à la main
