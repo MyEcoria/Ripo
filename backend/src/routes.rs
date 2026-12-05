@@ -55,6 +55,7 @@ fn user_view(u: &User) -> Value {
         "id": u.id, "name": u.name, "email": u.email, "role": u.role,
         "xp": u.xp, "level": u.xp / XP_PER_LEVEL + 1, "xp_in_level": u.xp % XP_PER_LEVEL,
         "xp_per_level": XP_PER_LEVEL, "streak": u.streak, "badges": u.badges,
+        "subject": u.subject, "school": u.school,
     })
 }
 
@@ -107,26 +108,78 @@ fn save(st: &AppState, db: &Db) {
 
 #[derive(Deserialize)]
 struct RegisterBody {
-    name: String,
+    first_name: String,
+    last_name: String,
     email: String,
     password: String,
     role: Role,
+    #[serde(default)]
+    subject: String,
+    #[serde(default)]
+    school: String,
+}
+
+/// Vrai pour les caractères invisibles ou de direction bidi (zero-width, U+202A–202E, U+2066–2069, U+FEFF).
+fn is_hidden_char(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// Vérifie qu'un texte nettoyé n'est pas vide (si `required`) et ne dépasse pas `max` caractères.
+fn clean_field(value: &str, max: usize, required: Option<&str>) -> Result<String, ApiError> {
+    let v = value.trim().to_string();
+    if v.chars().any(|c| c.is_control() || is_hidden_char(c)) {
+        return Err(ApiError::bad("Caractères non autorisés."));
+    }
+    if let Some(msg) = required {
+        if v.is_empty() {
+            return Err(ApiError::bad(msg));
+        }
+    }
+    if v.chars().count() > max {
+        return Err(ApiError::bad("Un des champs est trop long."));
+    }
+    Ok(v)
+}
+
+/// Valide et nettoie le corps d'inscription : (prénom, nom, email, matière, établissement).
+fn validate_register(
+    b: &RegisterBody,
+) -> Result<(String, String, String, String, String), ApiError> {
+    let first = clean_field(&b.first_name, 60, Some("Écrivez votre prénom."))?;
+    let last = clean_field(&b.last_name, 60, Some("Écrivez votre nom."))?;
+    let email = clean_field(&b.email, 254, None)?.to_lowercase();
+    if !valid_email(&email) {
+        return Err(ApiError::bad("Écrivez une adresse email valide."));
+    }
+    let pw_len = b.password.chars().count();
+    if pw_len < 8 {
+        return Err(ApiError::bad(
+            "Le mot de passe doit avoir au moins 8 caractères.",
+        ));
+    }
+    if pw_len > 128 {
+        return Err(ApiError::bad("Le mot de passe est trop long."));
+    }
+    let teacher = b.role == Role::Teacher;
+    let subject = if teacher {
+        clean_field(
+            &b.subject,
+            60,
+            Some("Écrivez la matière que vous enseignez."),
+        )?
+    } else {
+        String::new()
+    };
+    let school = if teacher {
+        clean_field(&b.school, 120, None)?
+    } else {
+        String::new()
+    };
+    Ok((first, last, email, subject, school))
 }
 
 async fn register(State(st): State<AppState>, Json(b): Json<RegisterBody>) -> ApiResult {
-    let email = b.email.trim().to_lowercase();
-    if b.name.trim().is_empty() {
-        return Err(ApiError::bad("Écris ton nom."));
-    }
-    check_len(b.name.trim(), MAX_NAME, "Nom")?;
-    if !valid_email(&email) {
-        return Err(ApiError::bad("Adresse email non valide."));
-    }
-    if b.password.chars().count() < 6 {
-        return Err(ApiError::bad(
-            "Le mot de passe doit faire au moins 6 caractères.",
-        ));
-    }
+    let (first, last, email, subject, school) = validate_register(&b)?;
     let hash = hash_password_async(b.password.clone()).await;
     let mut db = st.db.lock().unwrap();
     if db.user_by_email(&email).is_some() {
@@ -136,7 +189,7 @@ async fn register(State(st): State<AppState>, Json(b): Json<RegisterBody>) -> Ap
     }
     let user = User {
         id: new_id(),
-        name: b.name.trim().to_string(),
+        name: format!("{first} {last}"),
         email,
         pass_hash: hash,
         role: b.role,
@@ -144,6 +197,8 @@ async fn register(State(st): State<AppState>, Json(b): Json<RegisterBody>) -> Ap
         streak: 0,
         last_day: 0,
         badges: vec![],
+        subject,
+        school,
     };
     let token = new_id();
     db.sessions.insert(token.clone(), user.id.clone());
@@ -159,13 +214,20 @@ struct LoginBody {
     password: String,
 }
 
+/// Vrai si le mot de passe (128 caractères max, avant Argon2) correspond à l'utilisateur.
+async fn login_ok(password: &str, user: Option<&User>) -> bool {
+    match user {
+        Some(u) if password.chars().count() <= 128 => {
+            check_password_async(password.to_string(), u.pass_hash.clone()).await
+        }
+        _ => false,
+    }
+}
+
 async fn login(State(st): State<AppState>, Json(b): Json<LoginBody>) -> ApiResult {
     let email = b.email.trim().to_lowercase();
     let user = { st.db.lock().unwrap().user_by_email(&email).cloned() };
-    let ok = match &user {
-        Some(u) => check_password_async(b.password.clone(), u.pass_hash.clone()).await,
-        None => false,
-    };
+    let ok = login_ok(&b.password, user.as_ref()).await;
     if !ok {
         return Err(ApiError(
             StatusCode::UNAUTHORIZED,
@@ -1017,6 +1079,7 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::hash_password;
 
     fn hunt() -> Hunt {
         let fault = Fault {
@@ -1039,6 +1102,109 @@ mod tests {
             finished: false,
             won: false,
             missed_rules: vec![],
+        }
+    }
+
+    fn body(role: Role) -> RegisterBody {
+        RegisterBody {
+            first_name: "Alice".into(),
+            last_name: "Martin".into(),
+            email: "Alice@Example.com".into(),
+            password: "motdepasse".into(),
+            role,
+            subject: "Maths".into(),
+            school: "Lycée Hugo".into(),
+        }
+    }
+
+    fn ok(b: &RegisterBody) -> (String, String, String, String, String) {
+        match validate_register(b) {
+            Ok(v) => v,
+            Err(e) => panic!("refusé à tort : {}", e.1),
+        }
+    }
+
+    fn err_msg(b: &RegisterBody) -> String {
+        let e = validate_register(b).expect_err("doit être refusé");
+        assert_eq!(e.0, StatusCode::BAD_REQUEST);
+        e.1
+    }
+
+    #[test]
+    fn rejects_control_and_hidden_chars() {
+        for bad in [
+            "Al\u{0}ice",
+            "Al\nice",
+            "Al\u{200B}ice",
+            "Al\u{202E}ice",
+            "Al\u{2066}ice",
+            "\u{FEFF}Alice",
+        ] {
+            let mut b = body(Role::Student);
+            b.first_name = bad.into();
+            assert_eq!(err_msg(&b), "Caractères non autorisés.");
+        }
+        let mut b = body(Role::Teacher);
+        b.subject = "Ma\u{200F}ths".into();
+        assert_eq!(err_msg(&b), "Caractères non autorisés.");
+    }
+
+    #[tokio::test]
+    async fn login_rejects_long_password() {
+        let u = User {
+            id: "1".into(),
+            name: "A".into(),
+            email: "a@b.fr".into(),
+            pass_hash: hash_password(&"a".repeat(129)),
+            role: Role::Student,
+            xp: 0,
+            streak: 0,
+            last_day: 0,
+            badges: vec![],
+            subject: String::new(),
+            school: String::new(),
+        };
+        assert!(!login_ok(&"a".repeat(129), Some(&u)).await);
+        let u = User {
+            pass_hash: hash_password("motdepasse"),
+            ..u
+        };
+        assert!(login_ok("motdepasse", Some(&u)).await);
+        assert!(!login_ok("motdepasse", None).await);
+    }
+
+    #[test]
+    fn valid_student() {
+        let mut b = body(Role::Student);
+        b.subject = "ignorée".into();
+        b.school = "ignoré".into();
+        let (f, l, e, s, sc) = ok(&b);
+        assert_eq!(
+            (f.as_str(), l.as_str(), e.as_str()),
+            ("Alice", "Martin", "alice@example.com")
+        );
+        assert_eq!((s.as_str(), sc.as_str()), ("", ""));
+    }
+
+    #[test]
+    fn valid_teacher() {
+        let (_, _, _, s, sc) = ok(&body(Role::Teacher));
+        assert_eq!((s.as_str(), sc.as_str()), ("Maths", "Lycée Hugo"));
+    }
+
+    #[test]
+    fn teacher_school_optional() {
+        let mut b = body(Role::Teacher);
+        b.school = "   ".into();
+        assert_eq!(ok(&b).4, "");
+    }
+
+    #[test]
+    fn teacher_without_subject() {
+        for sub in ["", "   "] {
+            let mut b = body(Role::Teacher);
+            b.subject = sub.into();
+            assert_eq!(err_msg(&b), "Écrivez la matière que vous enseignez.");
         }
     }
 
@@ -1097,5 +1263,108 @@ mod tests {
             xp: 0,
         };
         assert!(duel_round_view(&mut d).is_err());
+    }
+
+    #[test]
+    fn student_without_subject_ok() {
+        let mut b = body(Role::Student);
+        b.subject = String::new();
+        assert!(validate_register(&b).is_ok());
+    }
+
+    #[test]
+    fn names_required_and_limited() {
+        let mut b = body(Role::Student);
+        b.first_name = "  ".into();
+        assert_eq!(err_msg(&b), "Écrivez votre prénom.");
+        let mut b = body(Role::Student);
+        b.last_name = "".into();
+        assert_eq!(err_msg(&b), "Écrivez votre nom.");
+        let mut b = body(Role::Student);
+        b.first_name = "a".repeat(61);
+        assert_eq!(err_msg(&b), "Un des champs est trop long.");
+        b.first_name = "a".repeat(60);
+        assert!(validate_register(&b).is_ok());
+        b.last_name = "é".repeat(61);
+        assert_eq!(err_msg(&b), "Un des champs est trop long.");
+    }
+
+    #[test]
+    fn email_limits_and_format() {
+        for bad in ["", "pasdarobase", "a@b", "@x.fr", "a@@x.fr", "a b@x.fr"] {
+            let mut b = body(Role::Student);
+            b.email = bad.into();
+            assert_eq!(
+                err_msg(&b),
+                "Écrivez une adresse email valide.",
+                "email {bad:?}"
+            );
+        }
+        let mut b = body(Role::Student);
+        b.email = format!("{}@x.fr", "a".repeat(250));
+        assert_eq!(err_msg(&b), "Un des champs est trop long.");
+        b.email = format!("{}@x.fr", "a".repeat(248)); // 254 exactement
+        assert!(validate_register(&b).is_ok());
+    }
+
+    #[test]
+    fn password_limits() {
+        let mut b = body(Role::Student);
+        b.password = "1234567".into();
+        assert_eq!(
+            err_msg(&b),
+            "Le mot de passe doit avoir au moins 8 caractères."
+        );
+        b.password = "".into();
+        assert_eq!(
+            err_msg(&b),
+            "Le mot de passe doit avoir au moins 8 caractères."
+        );
+        b.password = "é".repeat(8); // compte les caractères, pas les octets
+        assert!(validate_register(&b).is_ok());
+        b.password = "a".repeat(128);
+        assert!(validate_register(&b).is_ok());
+        b.password = "a".repeat(129);
+        assert_eq!(err_msg(&b), "Le mot de passe est trop long.");
+    }
+
+    #[test]
+    fn teacher_subject_and_school_limits() {
+        let mut b = body(Role::Teacher);
+        b.subject = "m".repeat(61);
+        assert_eq!(err_msg(&b), "Un des champs est trop long.");
+        b.subject = "m".repeat(60);
+        assert!(validate_register(&b).is_ok());
+        b.school = "s".repeat(121);
+        assert_eq!(err_msg(&b), "Un des champs est trop long.");
+        b.school = "s".repeat(120);
+        assert!(validate_register(&b).is_ok());
+    }
+
+    #[test]
+    fn register_body_json_defaults() {
+        let b: RegisterBody = serde_json::from_str(
+            r#"{"first_name":"A","last_name":"B","email":"a@b.fr","password":"12345678","role":"student"}"#,
+        ).unwrap();
+        assert_eq!((b.subject.as_str(), b.school.as_str()), ("", ""));
+        assert!(serde_json::from_str::<RegisterBody>(r#"{"first_name":"A"}"#).is_err());
+    }
+
+    #[test]
+    fn legacy_user_json_loads() {
+        let u: User = serde_json::from_str(
+            r#"{"id":"1","name":"Old","email":"o@x.fr","pass_hash":"h","role":"teacher","xp":5,"streak":1,"last_day":2,"badges":[]}"#,
+        ).unwrap();
+        assert_eq!(u.subject, "Français");
+        assert_eq!(u.school, "");
+        assert_eq!(u.xp, 5);
+    }
+
+    #[test]
+    fn user_json_keeps_subject_school() {
+        let u: User = serde_json::from_str(
+            r#"{"id":"1","name":"N","email":"o@x.fr","pass_hash":"h","role":"teacher","xp":0,"streak":0,"last_day":0,"badges":[],"subject":"SVT","school":"Collège"}"#,
+        ).unwrap();
+        assert_eq!((u.subject.as_str(), u.school.as_str()), ("SVT", "Collège"));
     }
 }

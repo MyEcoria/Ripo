@@ -1,68 +1,88 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { post } from "../api";
+import { toJpeg, useCamera } from "../camera";
 import { Back, Phone } from "../ui";
 
 interface Page { image?: string; text?: string }
 
-/** Réduit la photo (JPEG, 1600 px max) pour ne pas envoyer 8 Mo par page. */
+const MAX_PAGES = 8;
+
+/** Lit une photo choisie dans la galerie et la réduit (JPEG, 1600 px max). */
 function shrink(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
-      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.width * k);
-      c.height = Math.round(img.height * k);
-      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL("image/jpeg", 0.85));
+      resolve(toJpeg(img, img.width, img.height));
     };
     img.onerror = () => reject(new Error("Photo illisible"));
     img.src = url;
   });
 }
 
+/** Consigne sous le bouton, selon l'état de la caméra et le nombre de pages. */
+function hint(count: number, live: boolean): string {
+  if (count >= MAX_PAGES) return "8 pages au maximum";
+  if (!live) return count === 0 ? "Touche le bouton pour choisir la photo de la page 1" : "Touche à nouveau pour ajouter une page";
+  return count === 0 ? "Cadre la page 1 et touche le bouton" : `Cadre la page ${count + 1} et touche le bouton`;
+}
+
 export default function Photos() {
   const { id } = useParams();
   const file = useRef<HTMLInputElement>(null);
   const [pages, setPages] = useState<Page[]>([]);
-  const [view, setView] = useState(0);
+  const [view, setView] = useState<number | "cam">("cam");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const [manual, setManual] = useState(false);
+  const cam = useCamera(!sent);
+  const live = cam.status === "live";
 
-  const add = async (e: ChangeEvent<HTMLInputElement>) => {
+  const addImage = (image: string) => {
+    if (pages.length >= MAX_PAGES) return;
+    setPages((p) => [...p, { image }]);
+    setError("");
+  };
+
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (!f || pages.length >= 8) return;
+    if (!f) return;
     try {
-      const image = await shrink(f);
-      setPages([...pages, { image }]);
-      setView(pages.length);
-      setError("");
+      addImage(await shrink(f));
     } catch (err) {
       setError((err as Error).message);
     }
   };
 
+  const shoot = () => {
+    if (pages.length >= MAX_PAGES) return;
+    if (view !== "cam") return setView("cam");
+    const image = cam.capture();
+    if (image) addImage(image);
+    else file.current?.click();
+  };
+
   const remove = () => {
+    if (view === "cam") return;
     setPages(pages.filter((_, i) => i !== view));
-    setView(Math.max(0, view - 1));
+    setView("cam");
   };
 
   /** Après un échec de lecture, retire les photos pour ne garder que les pages saisies à la main. */
   const dropPhotos = () => {
-    setPages(pages.filter((p) => p.image === undefined));
-    setView(0);
+    const kept = pages.filter((p) => p.image === undefined);
+    setPages(kept);
+    setView(kept.length ? 0 : "cam");
     setError("");
   };
 
   /** Ajoute une page à saisir à la main, dans la limite de 8 pages. */
   const addText = () => {
-    if (pages.length >= 8) return;
+    if (pages.length >= MAX_PAGES) return;
     setPages([...pages, { text: "" }]);
     setView(pages.length);
   };
@@ -73,6 +93,7 @@ export default function Photos() {
     try {
       await post(`/assignments/${id}/submission`, { pages });
       setSent(true);
+      setView(0);
     } catch (err) {
       setError((err as Error).message);
       setManual(true);
@@ -81,7 +102,8 @@ export default function Photos() {
     }
   };
 
-  const current = pages[view];
+  const current = view === "cam" ? undefined : pages[view];
+  const showCam = view === "cam" && !sent;
   return (
     <Phone tone="dark" page="duo mainfirst">
       <div className="pg-head col" style={{ gap: 6 }}>
@@ -93,30 +115,35 @@ export default function Photos() {
       </div>
       <section className="pg-main">
       <div className="paper" style={{ minHeight: 280 }}>
-        <div>
-          {current?.image ? <img src={current.image} alt={`Page ${view + 1}`} /> : current?.text !== undefined ? (
-            <textarea aria-label={`Texte de la page ${view + 1}`} value={current.text} onChange={(e) => setPages(pages.map((p, i) => (i === view ? { text: e.target.value } : p)))} placeholder="Recopie ici le texte de ta page." style={{ width: "100%", height: "100%", minHeight: 220, border: "none", background: "transparent", font: "inherit", color: "inherit", lineHeight: "30px" }} />
-          ) : (
-            <div style={{ fontWeight: 700, background: "none" }}>Les pages que tu photographies apparaissent ici.</div>
-          )}
-        </div>
+        <video ref={cam.video} className="cam" autoPlay playsInline muted hidden={!showCam || !live} aria-label="Image de la caméra" />
+        {showCam && !live && (
+          <div className="cam-msg">{cam.status === "starting" ? "Ouverture de la caméra…" : "Caméra indisponible : autorise-la dans ton navigateur, ou choisis une photo avec le bouton."}</div>
+        )}
+        {!showCam && (
+          <div>
+            {current?.image ? <img src={current.image} alt={`Page ${(view as number) + 1}`} /> : current?.text !== undefined ? (
+              <textarea aria-label={`Texte de la page ${(view as number) + 1}`} value={current.text} onChange={(e) => setPages(pages.map((p, i) => (i === view ? { text: e.target.value } : p)))} placeholder="Recopie ici le texte de ta page." style={{ width: "100%", height: "100%", minHeight: 220, border: "none", background: "transparent", font: "inherit", color: "inherit", lineHeight: "30px" }} />
+            ) : (
+              <div style={{ fontWeight: 700, background: "none" }}>Les pages que tu photographies apparaissent ici.</div>
+            )}
+          </div>
+        )}
       </div>
       </section>
       <aside className="pg-side">
       <div className="thumbs">
+        {!sent && <button className={`thumb ${view === "cam" ? "on" : ""}`} aria-label="Revenir à la caméra" aria-pressed={view === "cam"} onClick={() => setView("cam")}>+</button>}
         {pages.map((_, i) => (
           <button key={i} className={`thumb ${i === view ? "on" : ""}`} aria-label={`Voir la page ${i + 1}`} aria-pressed={i === view} onClick={() => setView(i)}>{i + 1}</button>
         ))}
-        {pages.length > 0 && !sent && <button className="link" style={{ marginLeft: "auto", flex: "none" }} onClick={remove}>Supprimer la page</button>}
+        {view !== "cam" && !sent && <button className="link" style={{ marginLeft: "auto", flex: "none" }} onClick={remove}>Supprimer la page</button>}
       </div>
       {!sent ? (
         <div className="col center">
-          <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={add} />
-          <button className="shutter" aria-label="Prendre une photo de la page" onClick={() => file.current?.click()} />
-          <div className="muted" style={{ color: "#d9d4f5" }} aria-live="polite">
-            {pages.length === 0 ? "Touche le bouton pour la page 1" : pages.length < 8 ? "Touche à nouveau pour ajouter une page" : "8 pages au maximum"}
-          </div>
-          {manual && pages.length < 8 && (
+          <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
+          <button className="shutter" aria-label={view === "cam" ? "Prendre une photo de la page" : "Revenir à la caméra"} onClick={shoot} disabled={pages.length >= MAX_PAGES} />
+          <div className="muted" style={{ color: "#d9d4f5" }} aria-live="polite">{hint(pages.length, live)}</div>
+          {manual && pages.length < MAX_PAGES && (
             <button className="link" onClick={addText}>
               Saisir le texte d’une page à la main
             </button>

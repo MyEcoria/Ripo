@@ -31,6 +31,12 @@ fn seed(db: &mut Db) {
         streak: 0,
         last_day: 0,
         badges: vec![],
+        subject: if role == Role::Teacher {
+            "Français".into()
+        } else {
+            String::new()
+        },
+        school: String::new(),
     };
     let teacher = mk("Mme Martin", "prof@ripo.app", Role::Teacher);
     let student = mk("Léa", "eleve@ripo.app", Role::Student);

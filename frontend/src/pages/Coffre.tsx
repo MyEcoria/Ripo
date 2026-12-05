@@ -37,7 +37,7 @@ export default function Coffre() {
           <div style={{ width: 130, height: 130, borderRadius: "50%", background: "var(--blue)", border: "2px solid var(--ink)", display: "flex", alignItems: "center", justifyContent: "center" }}><Ripo mood="win" size={112} /></div>
           <h1 style={{ fontSize: 40, fontWeight: 800 }}>+ {r.total} XP</h1>
           <div style={{ fontWeight: 700, fontSize: 20 }}>Niveau {r.user.level}</div>
-          <div className="card" style={{ alignSelf: "stretch", textAlign: "left", gap: 10 }}>
+          <div className="card" style={{ alignSelf: "stretch", textAlign: "left", gap: 10, fontSize: 15 }}>
             <div className="row between"><span>Duel : 2 manches</span><b>+ {r.duel_xp} XP</b></div>
             <div className="row between"><span>Chasse : 3 erreurs</span><b>+ {r.hunt_xp} XP</b></div>
             <div className="row between"><span>Bonus sans faute</span><b>+ {r.bonus} XP</b></div>

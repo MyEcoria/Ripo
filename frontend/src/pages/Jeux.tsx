@@ -30,7 +30,7 @@ export default function Jeux() {
       <div className="row pg-head">
         <Back to="/eleve" />
         <h1 style={{ fontSize: 28 }}>Salle de jeux</h1>
-        <span style={{ marginLeft: "auto" }}><Ripo mood="angry" size={64} /></span>
+        <span style={{ marginLeft: "auto" }}><Ripo mood="duel" size={64} /></span>
       </div>
       <aside className="pg-side">
       <div className="card" style={{ borderRadius: 18, padding: "12px 16px" }}>
@@ -60,7 +60,7 @@ export default function Jeux() {
       )}
       </div>
       <Link to={`/eleve/devoir/${id}/coffre`} className="btn yellow pg-bottom" style={{ opacity: allDone ? 1 : 0.7 }}>
-        Mon coffre {allDone ? "" : "(après les jeux)"}
+        Mon coffre {allDone ? "" : "(après les 2 jeux)"}
       </Link>
       </section>
     </Phone>

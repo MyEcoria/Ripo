@@ -41,7 +41,7 @@ export default function Devoirs() {
           <div style={{ fontFamily: "Bricolage Grotesque", fontWeight: 700, fontSize: 21, lineHeight: 1.2 }}>{next.title}</div>
           <Link className="btn" to={`/eleve/devoir/${next.id}/photos`}>{next.has_submission ? "1. Refaire ma copie" : "1. Photographier ma copie"}</Link>
           {next.has_submission ? (
-            <Link className="btn yellow" to={`/eleve/devoir/${next.id}/jeux`}>2. Jouer, quand je veux</Link>
+            <Link className="btn yellow flat" to={`/eleve/devoir/${next.id}/jeux`}>2. Jouer, quand je veux</Link>
           ) : (
             <div className="small" style={{ fontWeight: 400 }}>Les jeux se débloquent après l’envoi de ta copie.</div>
           )}
@@ -52,7 +52,7 @@ export default function Devoirs() {
           <h2>{cn}</h2>
           <div className="cards">
             {others.filter((a) => a.class_name === cn).map((a) => (
-              <Link key={a.id} to={`/eleve/devoir/${a.id}/photos`} className="card">
+              <Link key={a.id} to={`/eleve/devoir/${a.id}/photos`} className="card" style={{ gap: 4 }}>
                 <div className="small">{a.kind} · {formatDate(a.due)}</div>
                 <div style={{ fontWeight: 700, fontSize: 16 }}>{a.title}</div>
               </Link>
