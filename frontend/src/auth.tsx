@@ -25,6 +25,9 @@ export const useAuth = () => useContext(AuthCtx);
 
 const USER = "ripo_user";
 
+/** Message affiché quand un compte élève tente d'entrer sur le site. */
+export const MSG_ELEVE = "Les élèves utilisent l'app mobile Ripo. Le site est réservé aux professeurs.";
+
 /** Profil gardé du dernier lancement, pour afficher l'app sans attendre le serveur. */
 function cachedUser(): User | null {
   if (!getToken()) return null;
@@ -66,7 +69,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (getToken()) refresh().finally(() => setLoading(false));
   }, []);
 
+  /** Ouvre la session ; un compte élève est refusé sans rien garder. */
   const enter = (r: { token: string; user: User }) => {
+    if (r.user.role !== "teacher") throw new Error(MSG_ELEVE);
     setToken(r.token);
     setUser(r.user);
     return r.user;

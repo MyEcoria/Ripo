@@ -1,5 +1,4 @@
 import { Link } from "react-router-dom";
-import { useEffect, type ReactNode } from "react";
 import { useAuth } from "./auth";
 
 export type Mood = "happy" | "duel" | "win" | "think" | "oops";
@@ -154,63 +153,6 @@ export function Ripo({ mood = "happy", size = 76 }: { mood?: Mood; size?: number
       <ellipse cx="128" cy="180" rx="22" ry="11" {...body} />
       <Face mood={mood} />
     </svg>
-  );
-}
-
-export function Back({ to, light }: { to: string; light?: boolean }) {
-  return (
-    <Link to={to} className="back" aria-label="Retour">
-      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={light ? "#fff" : "#17132E"} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M15 18l-6-6 6-6" />
-      </svg>
-    </Link>
-  );
-}
-
-export function Heart({ full }: { full: boolean }) {
-  return (
-    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill={full ? "#FF5C8A" : "#FFFFFF"} stroke="#17132E" strokeWidth="2" strokeLinejoin="round">
-      <path d="M12 21C5 16 2 12 2 8.5 2 5.5 4.5 3 7.5 3c2 0 3.5 1 4.5 2.5C13 4 14.5 3 16.5 3 19.5 3 22 5.5 22 8.5 22 12 19 16 12 21z" />
-    </svg>
-  );
-}
-
-export function XpCard({ xp, level, inLevel, per }: { xp?: number; level: number; inLevel: number; per: number }) {
-  void xp;
-  return (
-    <Link to="/eleve/recompenses" className="card" style={{ gap: 8 }}>
-      <span className="row between" style={{ fontWeight: 700, fontSize: 15 }}>
-        <span>Niveau {level}</span>
-        <span>
-          {inLevel} / {per} XP
-        </span>
-      </span>
-      <span className="bar">
-        <span style={{ width: `${(inLevel / per) * 100}%` }} />
-      </span>
-      <span className="small" style={{ fontWeight: 400 }}>Mes récompenses →</span>
-    </Link>
-  );
-}
-
-/** `page` choisit la mise en page desktop : "split" (colonnes), "stage" (contenu centré). */
-const BAR_COLORS = { light: "#f5f3ff", dark: "#17132e", violet: "#5b3df5" } as const;
-
-/** Colore la barre d'état du téléphone (PWA) comme le fond de la page, puis la remet en clair. */
-function useBarColor(tone: keyof typeof BAR_COLORS) {
-  useEffect(() => {
-    const meta = document.querySelector('meta[name="theme-color"]');
-    meta?.setAttribute("content", BAR_COLORS[tone]);
-    return () => meta?.setAttribute("content", BAR_COLORS.light);
-  }, [tone]);
-}
-
-export function Phone({ children, tone, page }: { children: ReactNode; tone?: "dark" | "violet"; page?: string }) {
-  useBarColor(tone ?? "light");
-  return (
-    <div className={`shell ${tone ?? ""}`}>
-      <main className={`phone ${page ?? ""}`}>{children}</main>
-    </div>
   );
 }
 

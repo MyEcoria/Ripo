@@ -1,7 +1,7 @@
 {
   "name": "Défi puis réplique",
   "short_name": "Ripo",
-  "description": "Révise tes devoirs en jouant avec Ripo.",
+  "description": "Espace professeur Ripo : créez vos devoirs et suivez vos classes.",
   "lang": "fr",
   "start_url": "/",
   "scope": "/",

@@ -1,5 +1,5 @@
 // Service worker de Ripo : coquille de l'app hors ligne, jamais l'API.
-const VERSION = "ripo-v2";
+const VERSION = "ripo-v3";
 const NAV_TIMEOUT_MS = 2500;
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
