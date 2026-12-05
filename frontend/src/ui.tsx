@@ -214,11 +214,12 @@ export function Phone({ children, tone, page }: { children: ReactNode; tone?: "d
   );
 }
 
-export function Loading() {
+/** Écran d'attente ; `text` précise ce qui se prépare (par défaut « Chargement… »). */
+export function Loading({ text = "Chargement…" }: { text?: string }) {
   return (
-    <div className="phone center" style={{ justifyContent: "center", minHeight: "60vh" }}>
-      <Ripo size={90} />
-      <div style={{ fontWeight: 700 }}>Chargement…</div>
+    <div className="phone center" style={{ justifyContent: "center", minHeight: "60vh" }} aria-live="polite">
+      <Ripo size={90} mood="think" />
+      <div style={{ fontWeight: 700 }}>{text}</div>
     </div>
   );
 }

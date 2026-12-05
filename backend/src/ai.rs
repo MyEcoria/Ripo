@@ -203,8 +203,8 @@ impl Ai {
             .iter()
             .enumerate()
             .map(|(i, o)| match ai.get(i) {
-                Some(r) if valid_reformulation(o, r) => r.trim().to_string(),
-                _ => local_reformulation(o),
+                Some(r) if valid_reformulation(o, r) => same_ending(o, r),
+                _ => same_ending(o, &local_reformulation(o)),
             })
             .collect()
     }
@@ -250,6 +250,21 @@ fn parse_json(s: &str) -> Option<Value> {
     let start = s.find('{')?;
     let end = s.rfind('}')?;
     serde_json::from_str(&s[start..=end]).ok()
+}
+
+/// Fin de phrase (ponctuation) d'une phrase.
+fn ending(s: &str) -> &str {
+    let t = s.trim_end();
+    let core = t.trim_end_matches(|c: char| ".!?…;:".contains(c) || c.is_whitespace());
+    &t[core.len()..]
+}
+
+/// Donne à l'imitation exactement la ponctuation finale de l'original : un « ? » ou un point
+/// en trop suffirait à la trahir.
+pub fn same_ending(original: &str, variant: &str) -> String {
+    let v = variant.trim();
+    let core = &v[..v.len() - ending(v).len()];
+    format!("{}{}", core.trim_end(), ending(original))
 }
 
 pub fn sentences(text: &str) -> Vec<String> {
@@ -440,6 +455,14 @@ mod tests {
             "Le travail rend-il libre ?\nI. Contrainte\nOn associe souvent le travail"
         );
         assert_eq!(plain_text("Texte sans mise en forme : 3 * 4"), "Texte sans mise en forme : 3 * 4");
+    }
+
+    #[test]
+    fn same_ending_copies_final_punctuation() {
+        assert_eq!(same_ending("Le travail est-il un frein ?", "Le travail serait-il un obstacle ?"), "Le travail serait-il un obstacle ?");
+        assert_eq!(same_ending("Il faut travailler.", "On doit travailler !"), "On doit travailler.");
+        assert_eq!(same_ending("Sans point final", "Une variante."), "Une variante");
+        assert_eq!(same_ending("Est-ce libre ?", "Est-ce vraiment libre"), "Est-ce vraiment libre ?");
     }
 
     #[test]

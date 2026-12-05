@@ -23,7 +23,8 @@ const BONUS_XP: u32 = 10;
 /// Phrases de 6 à 40 mots, mélangées, 6 au plus.
 pub fn pick_sentences(text: &str) -> Vec<String> {
     let mut all: Vec<String> = text
-        .split(['.', '!', '?', '\n'])
+        // La ponctuation finale est gardée : l'imitation recevra la même (sinon elle se trahit).
+        .split_inclusive(['.', '!', '?', '\n'])
         .map(|s| s.trim().to_string())
         .filter(|s| (MIN_WORDS..=MAX_WORDS).contains(&s.split_whitespace().count()))
         .collect();

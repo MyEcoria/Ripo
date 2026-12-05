@@ -92,7 +92,7 @@ export default function Chasse() {
   }, [phase, state?.id]);
 
   const back = <Back to={`/eleve/devoir/${id}/jeux`} />;
-  if (phase === "load") return error ? <Phone>{back}<div className="err">{error}</div></Phone> : <Loading />;
+  if (phase === "load") return error ? <Phone>{back}<div className="err">{error}</div></Phone> : <Loading text="Ripo prépare tes phrases… (quelques secondes)" />;
   const title = <h1 style={{ fontSize: 32, lineHeight: 1.1, fontWeight: 800 }}>Qui a écrit ça ?</h1>;
 
   if (phase === "intro" && state) {
