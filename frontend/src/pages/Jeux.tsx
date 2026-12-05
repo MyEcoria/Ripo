@@ -8,8 +8,10 @@ export default function Jeux() {
   const { id } = useParams();
   const { user } = useAuth();
   const [st, setSt] = useState<any>(null);
+  const [error, setError] = useState("");
 
-  useEffect(() => { api(`/assignments/${id}/status`).then(setSt); }, [id]);
+  useEffect(() => { api(`/assignments/${id}/status`).then(setSt).catch((e) => setError(e.message)); }, [id]);
+  if (error) return <Phone><Back to="/eleve" /><div className="err">{error}</div></Phone>;
   if (!st || !user) return <Loading />;
   const a = st.assignment;
   if (!st.pages) {

@@ -53,6 +53,20 @@ export default function Photos() {
     setView(Math.max(0, view - 1));
   };
 
+  /** Après un échec de lecture, retire les photos pour ne garder que les pages saisies à la main. */
+  const dropPhotos = () => {
+    setPages(pages.filter((p) => p.image === undefined));
+    setView(0);
+    setError("");
+  };
+
+  /** Ajoute une page à saisir à la main, dans la limite de 8 pages. */
+  const addText = () => {
+    if (pages.length >= 8) return;
+    setPages([...pages, { text: "" }]);
+    setView(pages.length);
+  };
+
   const send = async () => {
     setSending(true);
     setError("");
@@ -102,9 +116,14 @@ export default function Photos() {
           <div className="muted" style={{ color: "#d9d4f5" }} aria-live="polite">
             {pages.length === 0 ? "Touche le bouton pour la page 1" : pages.length < 8 ? "Touche à nouveau pour ajouter une page" : "8 pages au maximum"}
           </div>
-          {manual && (
-            <button className="link" onClick={() => { setPages([...pages, { text: "" }]); setView(pages.length); }}>
+          {manual && pages.length < 8 && (
+            <button className="link" onClick={addText}>
               Saisir le texte d’une page à la main
+            </button>
+          )}
+          {manual && pages.some((p) => p.image) && (
+            <button className="link" onClick={dropPhotos}>
+              Retirer les photos illisibles
             </button>
           )}
           <div className="err" aria-live="polite">{error}</div>

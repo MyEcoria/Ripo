@@ -7,12 +7,14 @@ import { Loading, Phone, Ripo, XpCard } from "../ui";
 export default function Devoirs() {
   const { user, logout, refresh } = useAuth();
   const [list, setList] = useState<Assignment[] | null>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     refresh();
-    api<Assignment[]>("/assignments").then(setList);
+    api<Assignment[]>("/assignments").then(setList).catch((e) => setError(e.message));
   }, []);
 
+  if (error) return <Phone><div className="err">{error}</div></Phone>;
   if (!list || !user) return <Loading />;
   const [next, ...others] = list;
 

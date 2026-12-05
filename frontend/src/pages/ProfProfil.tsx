@@ -8,11 +8,13 @@ export default function ProfProfil() {
   const { user, logout } = useAuth();
   const [classes, setClasses] = useState<ClassInfo[] | null>(null);
   const [devoirs, setDevoirs] = useState<Assignment[]>([]);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    api<ClassInfo[]>("/classes").then(setClasses);
-    api<Assignment[]>("/assignments").then(setDevoirs);
+    api<ClassInfo[]>("/classes").then(setClasses).catch((e) => setError(e.message));
+    api<Assignment[]>("/assignments").then(setDevoirs).catch((e) => setError(e.message));
   }, []);
+  if (error && user) return <div className="desk"><TeacherBar name={user.name} current="accueil" /><div className="err">{error}</div></div>;
   if (!classes || !user) return <Loading />;
 
   return (

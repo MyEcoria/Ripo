@@ -7,8 +7,10 @@ export default function Coffre() {
   const { id } = useParams();
   const [r, setR] = useState<any>(null);
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
 
-  useEffect(() => { api(`/assignments/${id}/reward`).then(setR); }, [id]);
+  useEffect(() => { api(`/assignments/${id}/reward`).then(setR).catch((e) => setError(e.message)); }, [id]);
+  if (error) return <Phone page="stage"><Back to={`/eleve/devoir/${id}/jeux`} /><div className="err">{error}</div></Phone>;
   if (!r) return <Loading />;
 
   if (!r.ready) {

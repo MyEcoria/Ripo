@@ -37,7 +37,7 @@ npm install
 npm run dev
 ```
 
-Comptes de démonstration (créés au premier démarrage, mot de passe `demo1234`) : `eleve@ripo.app` et `prof@ripo.app`.
+Comptes de démonstration, créés au premier démarrage seulement si `SEED_DEMO=1` (mot de passe `demo1234`) : `eleve@ripo.app` et `prof@ripo.app`. Ne pas activer en production.
 
 ### Variables d'environnement du backend
 
