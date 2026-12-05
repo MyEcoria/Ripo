@@ -1,0 +1,57 @@
+mod ai;
+mod auth;
+mod db;
+mod routes;
+
+use std::sync::{Arc, Mutex};
+
+use axum::extract::DefaultBodyLimit;
+use tower_http::cors::CorsLayer;
+
+use auth::hash_password;
+use db::*;
+
+/// Données de démonstration au premier démarrage.
+fn seed(db: &mut Db) {
+    if !db.users.is_empty() {
+        return;
+    }
+    let mk = |name: &str, email: &str, role: Role| User {
+        id: new_id(), name: name.into(), email: email.into(), pass_hash: hash_password("demo1234"),
+        role, xp: 0, streak: 0, last_day: 0, badges: vec![],
+    };
+    let teacher = mk("Mme Martin", "prof@ripo.app", Role::Teacher);
+    let student = mk("Léa", "eleve@ripo.app", Role::Student);
+    let class = Class {
+        id: new_id(), name: "2de B".into(), teacher_id: teacher.id.clone(),
+        emails: vec![student.email.clone(), "camille@ripo.app".into(), "noah@ripo.app".into()],
+    };
+    let mk_a = |kind: &str, title: &str, instr: &str, due: &str| Assignment {
+        id: new_id(), class_id: class.id.clone(), teacher_id: teacher.id.clone(), kind: kind.into(),
+        title: title.into(), instructions: instr.into(), due: due.into(), duel: true, hunt: true,
+        answer_mode: "Au choix".into(), created: now(),
+    };
+    db.assignments.push(mk_a("Dissertation", "Les réseaux sociaux rapprochent-ils les gens ?", "Rédige une introduction, deux parties avec des exemples et une conclusion.", "2026-12-07"));
+    db.assignments.push(mk_a("Rédaction", "Raconte un souvenir qui t’a marqué", "", "2026-12-10"));
+    db.classes.push(class);
+    db.users.insert(teacher.id.clone(), teacher);
+    db.users.insert(student.id.clone(), student);
+}
+
+#[tokio::main]
+async fn main() {
+    let path = std::env::var("RIPO_DATA").unwrap_or_else(|_| "data.json".into());
+    let mut db = Db::load(&path);
+    seed(&mut db);
+    db.save(&path);
+    let ai = ai::Ai::from_env();
+    println!("IA Claude : {}", if ai.enabled() { "activée" } else { "désactivée (mode repli local)" });
+    let state = AppState { db: Arc::new(Mutex::new(db)), ai: Arc::new(ai), path: Arc::new(path) };
+    let app = routes::router(state)
+        .layer(CorsLayer::permissive())
+        .layer(DefaultBodyLimit::max(30 * 1024 * 1024));
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
+    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
+    println!("API sur http://localhost:{port}");
+    axum::serve(listener, app).await.unwrap();
+}
