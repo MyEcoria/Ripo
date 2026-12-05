@@ -11,8 +11,11 @@ Le professeur voit, par devoir, qui a rendu sa copie, qui a joué, où la classe
 
 ```
 backend/    API Rust (axum), données en mémoire sauvegardées dans data.json
-frontend/   React + Vite + TypeScript, d'après la maquette « Défi puis réplique »
+frontend/   Site web du professeur : React + Vite + TypeScript, d'après la maquette « Défi puis réplique »
+mobile/     App Flutter des élèves (Android, iOS) : photos de la copie, duel, « Qui a écrit ça ? », coffre
 ```
+
+Les élèves n'utilisent que l'app mobile : un compte élève qui se connecte au site est renvoyé vers l'app, et l'app refuse les comptes professeur.
 
 ## Lancer avec Docker
 
@@ -37,6 +40,18 @@ npm install
 npm run dev
 ```
 
+```bash
+# 3. App élève (Flutter 3.50+)
+cd mobile
+flutter pub get
+flutter run                                   # émulateur Android : l'API est attendue sur http://10.0.2.2:3000/api
+flutter run --dart-define=RIPO_API=http://192.168.1.20:3000/api   # téléphone sur le même Wi-Fi
+flutter build apk --debug                     # APK de démo : build/app/outputs/flutter-apk/app-debug.apk
+flutter test                                  # tests de l'app
+```
+
+Sur l'écran de connexion de l'app, le lien « Serveur » permet aussi de changer l'adresse de l'API. Le HTTP en clair n'est autorisé que dans les builds de debug (démo sur le réseau local) ; une version de production doit viser une adresse HTTPS (`--dart-define=RIPO_API=https://…`) et être signée avec une vraie clé.
+
 Comptes de démonstration, créés au premier démarrage seulement si `SEED_DEMO=1` (mot de passe `demo1234`) : `eleve@ripo.app` et `prof@ripo.app`. Ne pas activer en production.
 
 ### Variables d'environnement du backend
@@ -51,11 +66,15 @@ Comptes de démonstration, créés au premier démarrage seulement si `SEED_DEMO
 
 Sans clé API : la lecture des photos est indisponible (l'élève peut saisir le texte à la main), et le duel et « Qui a écrit ça ? » utilisent des questions et des imitations (synonymes, propositions inversées) générées localement à partir de la copie.
 
+## Capteurs du téléphone
+
+Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de mouvement (gyroscope, accéléromètre ; jamais la caméra) que le téléphone est tenu en main et levé face à l'élève, et compte le temps passé hors de l'app. Le calcul se fait sur le téléphone : seul un résumé par manche (deux proportions et un temps) est envoyé. Il baisse l'indice de confiance et prévient le professeur. Une manche quittée en cours est remplacée par une nouvelle question tirée au sort.
+
 ## Ce que le serveur garantit
 
 - Les questions du duel n'arrivent qu'au départ de la manche, et le chrono est mesuré côté serveur.
 - « Qui a écrit ça ? » est piloté côté serveur : le client ne reçoit que la phrase affichée, jamais si elle est reformulée ni la version d'origine avant d'avoir répondu. Le chrono est mesuré par le serveur (10 s + 1,5 s de tolérance, au-delà la réponse compte fausse). Le coffre s'ouvre dès que la partie est terminée, gagnée ou non.
-- Le score de confiance combine longueur de la réplique, reprise du vocabulaire de la copie, rapidité et part de phrases reconnues à « Qui a écrit ça ? ». C'est une heuristique simple, à affiner.
+- Le score de confiance combine la note de chaque réplique (donnée par Claude en comparant la réponse à la copie, ou à défaut longueur et vocabulaire), la rapidité, la part de phrases reconnues à « Qui a écrit ça ? » et le résumé des capteurs du téléphone. C'est un signal, pas une preuve.
 
 ## Hors périmètre du hackathon
 
