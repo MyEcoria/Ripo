@@ -6,7 +6,7 @@ import { Loading, TeacherBar } from "../ui";
 const niveau = (c: number | null) => (c === null ? "Pas assez de données" : c >= 75 ? "Élevée" : c >= 50 ? "Moyenne" : "Faible");
 const couleur = (c: number | null) => (c === null ? "#E4DEFF" : c >= 75 ? "#5B3DF5" : c >= 50 ? "#FFB02E" : "#FF9DBB");
 
-interface DuelRound { question: string; answer: string; secs: number; late: boolean; score: number | null; verdict: string | null }
+interface DuelRound { question: string; answer: string; secs: number; late: boolean; score: number | null; verdict: string | null; presence?: number | null }
 
 /** Détail du duel d'un élève : question, réplique et avis de l'IA sur le lien avec sa copie. */
 function DuelDetail({ rounds }: { rounds: DuelRound[] }) {
@@ -14,7 +14,7 @@ function DuelDetail({ rounds }: { rounds: DuelRound[] }) {
     <div className="col" style={{ gap: 12, padding: "4px 0 8px" }}>
       {rounds.map((r, i) => (
         <div key={i} className="duel-round">
-          <div className="small">{i === 0 ? "Le défi" : "La contre-attaque"} · {r.secs} s{r.late ? " (hors temps)" : ""}</div>
+          <div className="small">{i === 0 ? "Le défi" : "La contre-attaque"} · {r.secs} s{r.late ? " (hors temps)" : ""}{r.presence != null ? ` · téléphone en main ${r.presence} %` : ""}</div>
           <div style={{ fontWeight: 700 }}>{r.question}</div>
           <blockquote>{r.answer}</blockquote>
           {r.score === null ? (
@@ -102,7 +102,7 @@ export default function Suivi() {
         </table>
       </div>
       <div className="muted" style={{ maxWidth: 900 }}>
-        Confiance : probabilité estimée que l'élève connaisse son devoir, d'après ses répliques (notées par l'IA selon ce qu'elles retrouvent de la copie), les phrases reconnues et son temps de réponse. Elle reste vide tant que l'élève n'a pas assez joué.
+        Confiance : probabilité estimée que l'élève connaisse son devoir, d'après ses répliques (notées par l'IA selon ce qu'elles retrouvent de la copie), les phrases reconnues, son temps de réponse et les capteurs du téléphone (tenu en main, levé face à l'élève, appli pas quittée). Les capteurs sont analysés sur le téléphone : seul un pourcentage est envoyé, jamais d'image ni de mesure brute. Elle reste vide tant que l'élève n'a pas assez joué.
       </div>
       <div className="muted">Les signaux aident à choisir avec qui discuter ; ils ne prouvent pas une triche.</div>
     </div>

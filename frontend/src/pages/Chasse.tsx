@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, post } from "../api";
+import { askMotion, usePresence } from "../presence";
 import { Back, Loading, Phone, Ripo } from "../ui";
 
 interface State {
@@ -30,6 +31,7 @@ export default function Chasse() {
   const [duelDone, setDuelDone] = useState(false);
   const deadline = useRef(0);
   const sent = useRef(false);
+  const presence = usePresence(phase === "play");
 
   const finish = (s: State) => { setState(s); setPhase("end"); };
 
@@ -70,7 +72,7 @@ export default function Chasse() {
     sent.current = true;
     setSending(true);
     try {
-      const r: Result = await post(`/hunts/${state.id}/answer`, { mine });
+      const r: Result = await post(`/hunts/${state.id}/answer`, { mine, presence: presence.report() });
       setResult(r);
       setState(r.state);
       setPhase("feedback");
@@ -103,11 +105,11 @@ export default function Chasse() {
           {title}
           <Ripo mood="think" size={116} />
           <div className="card" style={{ borderRadius: 18, padding: "14px 18px", fontSize: 16, lineHeight: 1.5, fontWeight: 500 }}>
-            Je te montre des phrases. Certaines viennent de ta copie, d'autres sont des imitations. Tu as 10 secondes pour dire si c'est la tienne.
+            Je te montre des phrases. Certaines viennent de ta copie, d'autres sont des imitations. Tu as 10 secondes pour dire si c'est la tienne. Garde ton téléphone en main.
           </div>
           <div className="pill">{state.total} phrases à juger</div>
           <div className="err" aria-live="polite">{error}</div>
-          <button className="btn yellow" style={{ alignSelf: "stretch" }} onClick={() => nextRound(state.id)}>Commencer</button>
+          <button className="btn yellow" style={{ alignSelf: "stretch" }} onClick={() => { askMotion(); nextRound(state.id); }}>Commencer</button>
         </div>
       </Phone>
     );
@@ -123,6 +125,7 @@ export default function Chasse() {
         </div>
         <div className="bar" style={{ height: 10 }}><span style={{ width: `${(left / SECONDS) * 100}%` }} /></div>
         <div className="col grow stage-in" style={{ gap: 14, justifyContent: "center" }}>
+          {presence.warning && <div className="presence-warn" role="status">{presence.warning}</div>}
           <div className="card violet" style={{ borderRadius: 22, padding: 22 }}>
             <div className="small">Est-ce ta phrase ?</div>
             <p style={{ margin: 0, fontFamily: "Bricolage Grotesque", fontWeight: 700, fontSize: 24, lineHeight: 1.3 }}>« {round.sentence} »</p>

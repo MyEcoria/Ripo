@@ -144,8 +144,16 @@ impl Ai {
     }
 
     /// Deux questions : le défi, puis la contre-attaque.
-    pub async fn duel_questions(&self, title: &str, text: &str) -> Vec<String> {
+    pub async fn duel_questions(&self, title: &str, text: &str, seen: &[String]) -> Vec<String> {
         if self.enabled() {
+            let avoid = if seen.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "\n\nL'élève a déjà vu ces questions : pose des questions nouvelles, sur d'autres passages de la copie si possible.\n<deja_vues>\n{}\n</deja_vues>",
+                    seen.join("\n")
+                )
+            };
             let prompt = format!(
                 "Sujet du devoir : {title}\n\nCopie de l'élève :\n{text}\n\n\
                  Écris deux questions, en français et en tutoyant l'élève, auxquelles seul l'auteur de cette copie peut bien répondre.\n\n\
@@ -162,7 +170,7 @@ impl Ai {
                  il a pris à tel endroit et pourquoi, ou quelle position il défend sur un point précis).\n\
                  - Question 2 (la contre-attaque) : une objection précise contre une idée de la copie ; il doit défendre ou nuancer SA thèse, \
                  en restant cohérent avec ce qu'il a écrit.\n\
-                 - Chaque question tient en deux phrases au maximum, avec des mots simples d'élève de lycée.\n\n\
+                 - Chaque question tient en deux phrases au maximum, avec des mots simples d'élève de lycée.{avoid}\n\n\
                  Réponds uniquement en JSON : {{\"questions\":[\"...\",\"...\"]}}"
             );
             if let Ok(r) = self

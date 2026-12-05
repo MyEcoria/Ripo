@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, post } from "../api";
+import { askMotion, usePresence } from "../presence";
 import { Back, Loading, Phone, Ripo } from "../ui";
 
 type Phase = "load" | "wait" | "play" | "done";
@@ -23,6 +24,7 @@ export default function Duel() {
   const [gained, setGained] = useState(0);
   const [error, setError] = useState("");
   const rec = useRef<any>(null);
+  const presence = usePresence(phase === "play");
 
   const init = async () => {
     try {
@@ -47,6 +49,7 @@ export default function Duel() {
 
   const start = async () => {
     setError("");
+    askMotion();
     try {
       const r = await post(`/assignments/${id}/duel/start`);
       if (r.done) return setPhase("done");
@@ -55,7 +58,7 @@ export default function Duel() {
       setTotal(r.seconds);
       setLeft(r.remaining);
       setText("");
-      setMessage("");
+      setMessage(r.restarted ? "Tu avais quitté la manche : voici une nouvelle question." : "");
       setPhase("play");
     } catch (e) {
       setError((e as Error).message);
@@ -82,7 +85,7 @@ export default function Duel() {
     if (!text.trim()) return setMessage(mode === "ecrit" ? "Écris ta réplique avant d’envoyer." : "Enregistre ta réplique avant d’envoyer.");
     rec.current?.stop();
     try {
-      const r = await post(`/assignments/${id}/duel/answer`, { answer: text });
+      const r = await post(`/assignments/${id}/duel/answer`, { answer: text, presence: presence.report() });
       setGained((g) => g + r.gained);
       if (r.done) setPhase("done"); else { setRound(round + 1); setPhase("wait"); }
     } catch (e) {
@@ -111,7 +114,7 @@ export default function Duel() {
           </div>
           <Ripo mood="duel" size={116} />
           <h1 style={{ fontSize: 36, lineHeight: 1.1 }}>{round === 1 ? "Prêt pour le duel ?" : "+ 50 XP ! La contre-attaque arrive"}</h1>
-          <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5 }}>La question apparaît au départ du chrono. Réponds avec tes mots.</p>
+          <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5 }}>La question apparaît au départ du chrono. Réponds avec tes mots, ton téléphone en main.</p>
           <div className="pill" style={{ alignSelf: "center" }}>+ 50 XP à gagner</div>
           <div className="err">{error}</div>
           <button className="btn yellow" style={{ alignSelf: "stretch" }} onClick={start}>Lancer la manche</button>
@@ -120,6 +123,7 @@ export default function Duel() {
 
       {phase === "play" && (
         <div className="col grow duelplay" style={{ gap: 14 }}>
+          {presence.warning && <div className="presence-warn" role="status">{presence.warning}</div>}
           <div className="card violet" style={{ borderRadius: 22, padding: 20 }}>
             <div className="small">{round === 1 ? "Le défi, sur ta copie" : "La contre-attaque"}</div>
             <h1 style={{ fontSize: 22, lineHeight: 1.25 }}>{question}</h1>

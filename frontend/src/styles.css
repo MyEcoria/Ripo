@@ -302,3 +302,6 @@ img, svg, video, canvas { max-width: 100%; }
 .duel-round { border-left: 4px solid var(--lav); padding-left: 14px; display: flex; flex-direction: column; gap: 6px; }
 .duel-round blockquote { margin: 0; padding: 10px 14px; background: var(--bg); border-radius: 12px; font-style: italic; }
 .verdict { flex: none; padding: 3px 10px; border-radius: 99px; border: 2px solid var(--ink); font-weight: 700; font-size: 14px; }
+
+/* Avertissement des capteurs pendant un jeu (téléphone posé, appli quittée). */
+.presence-warn { align-self: center; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 99px; background: var(--pink); font-weight: 700; font-size: 15px; }

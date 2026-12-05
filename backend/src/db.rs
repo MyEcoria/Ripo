@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::ai::Ai;
+use crate::presence::Presence;
 
 pub const XP_PER_LEVEL: u32 = 500;
 
@@ -81,6 +82,9 @@ pub struct DuelAnswer {
     /// Avis de l'IA pour le professeur.
     #[serde(default)]
     pub verdict: Option<String>,
+    /// Résumé des capteurs du téléphone pendant la manche.
+    #[serde(default)]
+    pub presence: Option<Presence>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -91,6 +95,9 @@ pub struct Duel {
     pub answers: Vec<DuelAnswer>,
     pub round_started: Option<u64>,
     pub xp: u32,
+    /// Manches quittées puis relancées (une nouvelle question est alors posée).
+    #[serde(default)]
+    pub restarts: u32,
 }
 
 /// Une manche de « Qui a écrit ça ? » : une phrase, montrée telle quelle ou reformulée.
@@ -105,6 +112,8 @@ pub struct Round {
     pub correct: bool,
     pub late: bool,
     pub ms: Option<u64>,
+    /// Résumé des capteurs du téléphone pendant la manche.
+    pub presence: Option<Presence>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -118,6 +127,8 @@ pub struct Hunt {
     pub bonus: u32,
     pub finished: bool,
     pub won: bool,
+    /// Phrases abandonnées en quittant la partie (comptées fausses).
+    pub restarts: u32,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -252,6 +263,12 @@ impl Db {
     pub fn duel(&self, assignment_id: &str, student_id: &str) -> Option<&Duel> {
         self.duels
             .iter()
+            .find(|d| d.assignment_id == assignment_id && d.student_id == student_id)
+    }
+
+    pub fn duel_mut(&mut self, assignment_id: &str, student_id: &str) -> Option<&mut Duel> {
+        self.duels
+            .iter_mut()
             .find(|d| d.assignment_id == assignment_id && d.student_id == student_id)
     }
 

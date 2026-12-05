@@ -10,6 +10,7 @@ use crate::ai::score_answer;
 use crate::auth::{check_password_async, hash_password_async, ApiError, Auth};
 use crate::db::*;
 use crate::hunt::{hunt_answer, hunt_next, hunt_start};
+use crate::presence::{self, Presence};
 
 pub type ApiResult = Result<Json<Value>, ApiError>;
 
@@ -565,7 +566,7 @@ async fn status(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) 
 
 async fn duel_start(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
     let u = auth.require(Role::Student)?;
-    let (title, text, exists) = {
+    let (title, text, existing) = {
         let db = st.db.lock().unwrap();
         let a = student_assignment(&db, &u, &id)?;
         if !a.duel {
@@ -574,33 +575,62 @@ async fn duel_start(State(st): State<AppState>, auth: Auth, Path(id): Path<Strin
         let sub = db
             .submission(&id, &u.id)
             .ok_or_else(|| ApiError::conflict("Envoie d'abord ta copie."))?;
-        (a.title, sub.text.clone(), db.duel(&id, &u.id).is_some())
+        (a.title, sub.text.clone(), db.duel(&id, &u.id).cloned())
     };
-    let questions = if exists {
-        None
-    } else {
-        Some(st.ai.duel_questions(&title, &text).await)
+    let t = now();
+    let restart = existing.as_ref().is_some_and(|d| abandoned(d, t));
+    let questions = match &existing {
+        Some(d) if !restart => None,
+        _ => {
+            let seen = existing.as_ref().map(|d| d.questions.clone()).unwrap_or_default();
+            Some(st.ai.duel_questions(&title, &text, &seen).await)
+        }
     };
     // Création et lecture sous un seul verrou : une copie renvoyée entre-temps ne peut rien casser.
     let mut db = st.db.lock().unwrap();
-    if let Some(questions) = questions.filter(|_| db.duel(&id, &u.id).is_none()) {
-        db.duels.push(Duel {
+    match (db.duel(&id, &u.id).is_some(), questions) {
+        (false, Some(questions)) => db.duels.push(Duel {
             assignment_id: id.clone(),
             student_id: u.id.clone(),
             questions,
             answers: vec![],
             round_started: None,
             xp: 0,
-        });
+            restarts: 0,
+        }),
+        (true, Some(questions)) => {
+            let started = existing.and_then(|d| d.round_started);
+            if let Some(d) = db.duel_mut(&id, &u.id).filter(|d| d.round_started == started) {
+                restart_round(d, questions);
+            }
+        }
+        _ => {}
     }
     let d = db
-        .duels
-        .iter_mut()
-        .find(|d| d.assignment_id == id && d.student_id == u.id)
+        .duel_mut(&id, &u.id)
         .ok_or_else(|| ApiError::conflict("Relance le duel."))?;
-    let v = duel_round_view(d)?;
+    let mut v = duel_round_view(d)?;
+    v["restarted"] = json!(restart);
     save(&st, &db);
     Ok(Json(v))
+}
+
+/// Laisse le temps d'un double appui avant de considérer une manche comme quittée.
+const RESTART_GRACE_SECS: u64 = 2;
+
+/// La manche en cours a été montrée puis quittée sans réponse (page fermée ou rechargée).
+fn abandoned(d: &Duel, now: u64) -> bool {
+    d.answers.len() < 2
+        && d.round_started.is_some_and(|s| now.saturating_sub(s) >= RESTART_GRACE_SECS)
+}
+
+/// Remplace la question quittée (et la suivante) par de nouvelles questions tirées au sort.
+fn restart_round(d: &mut Duel, fresh: Vec<String>) {
+    let done = d.answers.len();
+    d.questions.truncate(done);
+    d.questions.extend(fresh.into_iter().skip(done));
+    d.round_started = None;
+    d.restarts += 1;
 }
 
 /// Démarre (si besoin) la manche en cours et décrit son état.
@@ -625,6 +655,8 @@ fn duel_round_view(d: &mut Duel) -> Result<Value, ApiError> {
 #[derive(Deserialize)]
 struct AnswerBody {
     answer: String,
+    #[serde(default)]
+    presence: Option<Presence>,
 }
 
 /// Ce qu'il faut pour noter une réplique, lu sous le verrou puis relâché avant l'appel à l'IA.
@@ -686,9 +718,7 @@ async fn duel_answer(
 
     let mut db = st.db.lock().unwrap();
     let d = db
-        .duels
-        .iter_mut()
-        .find(|d| d.assignment_id == id && d.student_id == u.id)
+        .duel_mut(&id, &u.id)
         .ok_or_else(|| ApiError::conflict("Lance d'abord le duel."))?;
     // Une autre réplique a été enregistrée pendant la correction : on ne compte pas deux fois la manche.
     if d.answers.len() != p.round || d.round_started.is_none() {
@@ -701,6 +731,7 @@ async fn duel_answer(
         late: p.late,
         ai_score: verdict.as_ref().map(|v| v.0),
         verdict: verdict.map(|v| v.1),
+        presence: b.presence.map(Presence::clean),
     });
     d.round_started = None;
     d.xp += DUEL_ROUND_XP;
@@ -749,7 +780,23 @@ fn confidence(duel: Option<&Duel>, hunt: Option<&Hunt>) -> Option<u32> {
         }
         None => duel_score,
     };
-    Some((score.clamp(0.0, 1.0) * 100.0).round() as u32)
+    let factor = presence_check(duel, hunt).factor;
+    Some(((score * factor).clamp(0.0, 1.0) * 100.0).round() as u32)
+}
+
+/// Bilan des capteurs sur toutes les manches jouées du duel et de « Qui a écrit ça ? ».
+fn presence_check(duel: Option<&Duel>, hunt: Option<&Hunt>) -> presence::Check {
+    let mut rounds: Vec<Option<Presence>> = vec![];
+    let mut restarts = 0;
+    if let Some(d) = duel {
+        rounds.extend(d.answers.iter().map(|a| a.presence));
+        restarts += d.restarts;
+    }
+    if let Some(h) = hunt {
+        rounds.extend(h.rounds.iter().filter(|r| r.ms.is_some()).map(|r| r.presence));
+        restarts += h.restarts;
+    }
+    presence::check(&rounds, restarts)
 }
 
 /// Sous cette note de l'IA, la réplique ne montre pas que l'élève connaît sa copie.
@@ -764,6 +811,7 @@ fn duel_detail(d: &Duel) -> Vec<Value> {
             "question": d.questions.get(i).cloned().unwrap_or_default(),
             "answer": a.text, "secs": a.secs, "late": a.late,
             "score": a.ai_score, "verdict": a.verdict,
+            "presence": a.presence.and_then(|p| p.score()).map(|p| (p * 100.0).round() as u32),
         }))
         .collect()
 }
@@ -808,6 +856,7 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
             hunts_done += 1;
         }
         let conf = confidence(duel, hunt);
+        let presence = presence_check(duel, hunt);
         if let Some(c) = conf {
             confs.push(c);
         }
@@ -820,6 +869,8 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
             .unwrap_or(false)
         {
             "Réplique sans lien avec la copie"
+        } else if let Some(n) = presence.note {
+            n
         } else if duel
             .map(|d| {
                 d.answers
@@ -844,7 +895,7 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
             "copy": sub.map(|s| format!("Reçue · {} page{}", s.pages.len(), if s.pages.len() > 1 { "s" } else { "" })).unwrap_or_else(|| "En attente".into()),
             "replies": duel.map(|d| format!("{} / 2", d.answers.len())).unwrap_or_else(|| "—".into()),
             "recognized": hunt.filter(|h| h.finished).map(|h| format!("{} / {}", crate::hunt::score(h), h.rounds.len())).unwrap_or_else(|| "—".into()),
-            "confidence": conf, "note": note,
+            "confidence": conf, "note": note, "presence": presence.percent,
             "duel": duel.map(duel_detail).unwrap_or_default(),
         }));
     }
@@ -995,8 +1046,8 @@ mod tests {
         let d = Duel {
             assignment_id: "a".into(), student_id: "s".into(),
             questions: vec!["Q1".into(), "Q2".into()],
-            answers: vec![DuelAnswer { text: "R1".into(), secs: 20, score: 0.8, late: false, ai_score: Some(85), verdict: Some("Bien".into()) }],
-            round_started: None, xp: 50,
+            answers: vec![DuelAnswer { text: "R1".into(), secs: 20, score: 0.8, late: false, ai_score: Some(85), verdict: Some("Bien".into()), presence: None }],
+            round_started: None, xp: 50, restarts: 0,
         };
         let v = duel_detail(&d);
         assert_eq!(v.len(), 1);
@@ -1010,6 +1061,46 @@ mod tests {
         let a: DuelAnswer = serde_json::from_str(r#"{"text":"R","secs":10,"score":0.5,"late":false}"#).unwrap();
         assert_eq!(a.ai_score, None);
         assert_eq!(a.verdict, None);
+    }
+
+    fn duel_at(answers: usize, started: Option<u64>) -> Duel {
+        let a = DuelAnswer { text: "R".into(), secs: 5, score: 0.5, late: false, ai_score: None, verdict: None, presence: None };
+        Duel {
+            assignment_id: "a".into(), student_id: "s".into(),
+            questions: vec!["Q1".into(), "Q2".into()],
+            answers: vec![a; answers], round_started: started, xp: 0, restarts: 0,
+        }
+    }
+
+    #[test]
+    fn round_shown_then_left_counts_as_abandoned_after_grace() {
+        assert!(!abandoned(&duel_at(0, None), 100));
+        assert!(!abandoned(&duel_at(0, Some(99)), 100));
+        assert!(abandoned(&duel_at(0, Some(90)), 100));
+        assert!(abandoned(&duel_at(1, Some(90)), 100));
+        assert!(!abandoned(&duel_at(2, Some(90)), 100));
+    }
+
+    #[test]
+    fn restart_keeps_answered_questions_and_draws_new_ones() {
+        let mut d = duel_at(1, Some(90));
+        restart_round(&mut d, vec!["N1".into(), "N2".into()]);
+        assert_eq!(d.questions, vec!["Q1".to_string(), "N2".to_string()]);
+        assert_eq!((d.round_started, d.restarts), (None, 1));
+        let mut d = duel_at(0, Some(90));
+        restart_round(&mut d, vec!["N1".into(), "N2".into()]);
+        assert_eq!(d.questions, vec!["N1".to_string(), "N2".to_string()]);
+    }
+
+    #[test]
+    fn presence_lowers_confidence() {
+        let mut d = duel_at(2, None);
+        assert_eq!(confidence(Some(&d), None), Some(50));
+        for a in &mut d.answers {
+            a.presence = Some(Presence { hand: Some(0.0), facing: Some(0.0), hidden_ms: 0 });
+        }
+        assert_eq!(confidence(Some(&d), None), Some(25));
+        assert_eq!(presence_check(Some(&d), None).note, Some("Téléphone posé ou pas face à l'élève"));
     }
 
     #[test]
@@ -1038,6 +1129,7 @@ mod tests {
             answers: vec![],
             round_started: None,
             xp: 0,
+            restarts: 0,
         };
         assert!(duel_round_view(&mut d).is_err());
     }

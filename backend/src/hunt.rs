@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use crate::ai::same_sentence;
 use crate::auth::{ApiError, Auth};
 use crate::db::*;
+use crate::presence::Presence;
 use crate::routes::{save, student_assignment, ApiResult};
 
 pub const ROUND_MS: u64 = 10_000;
@@ -154,8 +155,9 @@ pub async fn hunt_start(State(st): State<AppState>, auth: Auth, Path(id): Path<S
         if !a.hunt {
             return Err(ApiError::bad("Ce devoir n'a pas ce jeu."));
         }
-        if let Some(h) = db.hunt_for(&id, &u.id) {
-            return Ok(Json(hunt_view(h)));
+        if db.hunt_for(&id, &u.id).is_some() {
+            drop(db);
+            return Ok(Json(resume(&st, &id, &u.id)));
         }
         db.submission(&id, &u.id)
             .map(|s| s.text.clone())
@@ -191,6 +193,8 @@ pub async fn hunt_next(State(st): State<AppState>, auth: Auth, Path(id): Path<St
 #[derive(Deserialize)]
 pub struct AnswerBody {
     mine: Option<bool>,
+    #[serde(default)]
+    presence: Option<Presence>,
 }
 
 pub async fn hunt_answer(
@@ -202,7 +206,11 @@ pub async fn hunt_answer(
     let u = auth.require(Role::Student)?;
     let mut db = st.db.lock().unwrap();
     let h = own_hunt(&mut db, &id, &u.id)?;
+    let index = h.rounds.iter().position(|r| !answered(r));
     let (gain, v) = apply_answer(h, b.mine, now_ms())?;
+    if let Some(r) = index.and_then(|i| h.rounds.get_mut(i)) {
+        r.presence = b.presence.map(Presence::clean);
+    }
     let won = h.won;
     if gain > 0 {
         db.add_xp(&u.id, gain);
@@ -212,6 +220,45 @@ pub async fn hunt_answer(
     }
     save(&st, &db);
     Ok(Json(v))
+}
+
+/// Laisse le temps d'un double chargement avant de considérer une phrase comme quittée.
+const RESTART_GRACE_MS: u64 = 1_500;
+
+/// # Une phrase montrée puis quittée sans réponse compte fausse
+///
+/// À la reprise, l'élève passe donc à une phrase qu'il n'a jamais vue.
+///
+/// ## Returns
+/// `true` si une phrase a été abandonnée.
+///
+/// ## Example
+/// Phrase servie à t = 0, page rechargée à t = 4 s : la phrase est perdue, `h.restarts` vaut 1.
+pub fn forfeit_abandoned(h: &mut Hunt, now: u64) -> bool {
+    let shown = h.rounds.iter().find(|r| !answered(r)).and_then(|r| r.started_ms);
+    let left = !h.finished && shown.is_some_and(|s| now.saturating_sub(s) >= RESTART_GRACE_MS);
+    if left && apply_answer(h, None, now).is_ok() {
+        h.restarts += 1;
+    }
+    left
+}
+
+/// Reprend la partie de l'élève, en perdant la phrase qu'il avait quittée.
+fn resume(st: &AppState, id: &str, uid: &str) -> Value {
+    let mut db = st.db.lock().unwrap();
+    let Some(key) = db.hunt_for(id, uid).map(|h| h.id.clone()) else {
+        return json!({ "error": "Partie introuvable" });
+    };
+    let h = db.hunts.get_mut(&key).unwrap();
+    let left = forfeit_abandoned(h, now_ms());
+    let (v, won) = (hunt_view(h), h.won);
+    if left {
+        if won {
+            db.give_badge(uid, "Œil de lynx");
+        }
+        save(st, &db);
+    }
+    v
 }
 
 /// Partie de l'élève connecté, ou 404.
@@ -251,6 +298,28 @@ mod tests {
     fn play(h: &mut Hunt, mine: Option<bool>, wait_ms: u64) -> Value {
         serve_next(h, 1_000).unwrap();
         apply_answer(h, mine, 1_000 + wait_ms).unwrap().1
+    }
+
+    #[test]
+    fn leaving_a_shown_sentence_loses_it_and_moves_on() {
+        let mut h = hunt(&[true, false, true]);
+        assert!(!forfeit_abandoned(&mut h, 0));
+        serve_next(&mut h, 1_000).unwrap();
+        assert!(!forfeit_abandoned(&mut h, 1_500));
+        assert!(forfeit_abandoned(&mut h, 5_000));
+        assert_eq!((h.restarts, score(&h)), (1, 0));
+        assert!(!h.rounds[0].correct);
+        assert_eq!(serve_next(&mut h, 6_000).unwrap()["index"], json!(2));
+    }
+
+    #[test]
+    fn leaving_the_last_sentence_finishes_the_game() {
+        let mut h = hunt(&[true, true]);
+        play(&mut h, Some(true), 100);
+        serve_next(&mut h, 1_000).unwrap();
+        assert!(forfeit_abandoned(&mut h, 9_000));
+        assert!(h.finished);
+        assert!(!forfeit_abandoned(&mut h, 20_000));
     }
 
     #[test]
