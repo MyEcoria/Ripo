@@ -1,0 +1,378 @@
+//! « Qui a écrit ça ? » : l'élève reconnaît (ou non) des phrases de sa copie, 10 s par phrase.
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::Json;
+use rand::seq::SliceRandom;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::ai::same_sentence;
+use crate::auth::{ApiError, Auth};
+use crate::db::*;
+use crate::routes::{save, student_assignment, ApiResult};
+
+pub const ROUND_MS: u64 = 10_000;
+const GRACE_MS: u64 = 1_500;
+const MAX_ROUNDS: usize = 6;
+const MIN_WORDS: usize = 6;
+const MAX_WORDS: usize = 40;
+const CORRECT_XP: u32 = 15;
+const BONUS_XP: u32 = 10;
+
+/// Phrases de 6 à 40 mots, mélangées, 6 au plus.
+pub fn pick_sentences(text: &str) -> Vec<String> {
+    let mut all: Vec<String> = text
+        .split(['.', '!', '?', '\n'])
+        .map(|s| s.trim().to_string())
+        .filter(|s| (MIN_WORDS..=MAX_WORDS).contains(&s.split_whitespace().count()))
+        .collect();
+    all.shuffle(&mut rand::rng());
+    all.truncate(MAX_ROUNDS);
+    all
+}
+
+/// Manches : la moitié (arrondie en bas) reformulée, l'ordre mélangé.
+/// `shown[i]` est la version reformulée de `originals[i]` pour les `i < originals.len() / 2`.
+pub fn build_rounds(originals: Vec<String>, reformulated: Vec<String>) -> Vec<Round> {
+    let mut rounds: Vec<Round> = originals
+        .into_iter()
+        .enumerate()
+        .map(|(i, original)| {
+            let alt = reformulated.get(i).filter(|r| !same_sentence(r, &original));
+            Round {
+                is_original: alt.is_none(),
+                shown: alt.cloned().unwrap_or_else(|| original.clone()),
+                original,
+                ..Round::default()
+            }
+        })
+        .collect();
+    rounds.shuffle(&mut rand::rng());
+    rounds
+}
+
+/// Nombre de bonnes réponses nécessaire pour gagner : les deux tiers, arrondis en haut.
+pub fn win_threshold(total: usize) -> usize {
+    (2 * total).div_ceil(3)
+}
+
+fn answered(r: &Round) -> bool {
+    r.ms.is_some()
+}
+
+pub fn score(h: &Hunt) -> usize {
+    h.rounds.iter().filter(|r| r.correct).count()
+}
+
+/// État de la partie, sans jamais révéler la version affichée ni son statut.
+pub fn hunt_view(h: &Hunt) -> Value {
+    let results: Vec<Value> = h
+        .rounds
+        .iter()
+        .filter(|r| answered(r))
+        .map(|r| json!({ "correct": r.correct, "late": r.late, "ms": r.ms }))
+        .collect();
+    json!({
+        "id": h.id, "total": h.rounds.len(), "answered": results.len(), "score": score(h),
+        "finished": h.finished, "won": h.won, "xp": h.xp + h.bonus, "bonus": h.bonus,
+        "results": results,
+    })
+}
+
+/// Sert la prochaine manche (sans la relancer si elle est déjà en cours).
+pub fn serve_next(h: &mut Hunt, now: u64) -> Result<Value, ApiError> {
+    let total = h.rounds.len();
+    let index = h
+        .rounds
+        .iter()
+        .position(|r| !answered(r))
+        .filter(|_| !h.finished)
+        .ok_or_else(|| ApiError::conflict("La partie est terminée."))?;
+    let r = &mut h.rounds[index];
+    let started = *r.started_ms.get_or_insert(now);
+    let left_ms = ROUND_MS.saturating_sub(now.saturating_sub(started));
+    let seconds = left_ms.div_ceil(1000);
+    Ok(json!({ "index": index + 1, "total": total, "sentence": r.shown, "seconds": seconds }))
+}
+
+/// Enregistre une réponse (`None` = temps écoulé). Renvoie (bonne réponse, gain d'XP, résultat).
+pub fn apply_answer(h: &mut Hunt, mine: Option<bool>, now: u64) -> Result<(u32, Value), ApiError> {
+    let index = h
+        .rounds
+        .iter()
+        .position(|r| !answered(r))
+        .filter(|_| !h.finished)
+        .ok_or_else(|| ApiError::conflict("La partie est terminée."))?;
+    let r = &mut h.rounds[index];
+    let started = r
+        .started_ms
+        .ok_or_else(|| ApiError::conflict("Demande d'abord la phrase."))?;
+    let elapsed = now.saturating_sub(started);
+    r.late = elapsed > ROUND_MS + GRACE_MS;
+    r.answer = mine;
+    r.correct = !r.late && mine == Some(r.is_original);
+    r.ms = Some(elapsed);
+    let mut gain = if r.correct { CORRECT_XP } else { 0 };
+    let (correct, late) = (r.correct, r.late);
+    let (was_original, original) = (r.is_original, r.original.clone());
+    h.xp += gain;
+    if h.rounds.iter().all(answered) {
+        h.finished = true;
+        h.won = score(h) >= win_threshold(h.rounds.len());
+        if score(h) == h.rounds.len() {
+            h.bonus = BONUS_XP;
+            gain += BONUS_XP;
+        }
+    }
+    let v = json!({
+        "correct": correct, "late": late, "was_original": was_original,
+        "original": original, "state": hunt_view(h),
+    });
+    Ok((gain, v))
+}
+
+/// Phrases de la copie + reformulations : construit les manches d'une nouvelle partie.
+async fn new_rounds(st: &AppState, text: &str) -> Result<Vec<Round>, ApiError> {
+    let originals = pick_sentences(text);
+    if originals.len() < 2 {
+        return Err(ApiError(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Ta copie est trop courte pour ce jeu.".into(),
+        ));
+    }
+    let reformulated = st.ai.reformulate(&originals[..originals.len() / 2]).await;
+    Ok(build_rounds(originals, reformulated))
+}
+
+pub async fn hunt_start(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
+    let u = auth.require(Role::Student)?;
+    let text = {
+        let db = st.db.lock().unwrap();
+        let a = student_assignment(&db, &u, &id)?;
+        if !a.hunt {
+            return Err(ApiError::bad("Ce devoir n'a pas ce jeu."));
+        }
+        if let Some(h) = db.hunt_for(&id, &u.id) {
+            return Ok(Json(hunt_view(h)));
+        }
+        db.submission(&id, &u.id)
+            .map(|s| s.text.clone())
+            .ok_or_else(|| ApiError::conflict("Envoie d'abord ta copie."))?
+    };
+    let rounds = new_rounds(&st, &text).await?;
+    let mut db = st.db.lock().unwrap();
+    if let Some(h) = db.hunt_for(&id, &u.id) {
+        return Ok(Json(hunt_view(h)));
+    }
+    let h = Hunt {
+        id: new_id(),
+        assignment_id: id,
+        student_id: u.id,
+        rounds,
+        ..Hunt::default()
+    };
+    let v = hunt_view(&h);
+    db.hunts.insert(h.id.clone(), h);
+    save(&st, &db);
+    Ok(Json(v))
+}
+
+pub async fn hunt_next(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
+    let u = auth.require(Role::Student)?;
+    let mut db = st.db.lock().unwrap();
+    let h = own_hunt(&mut db, &id, &u.id)?;
+    let v = serve_next(h, now_ms())?;
+    save(&st, &db);
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+pub struct AnswerBody {
+    mine: Option<bool>,
+}
+
+pub async fn hunt_answer(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    Json(b): Json<AnswerBody>,
+) -> ApiResult {
+    let u = auth.require(Role::Student)?;
+    let mut db = st.db.lock().unwrap();
+    let h = own_hunt(&mut db, &id, &u.id)?;
+    let (gain, v) = apply_answer(h, b.mine, now_ms())?;
+    let won = h.won;
+    if gain > 0 {
+        db.add_xp(&u.id, gain);
+    }
+    if won {
+        db.give_badge(&u.id, "Œil de lynx");
+    }
+    save(&st, &db);
+    Ok(Json(v))
+}
+
+/// Partie de l'élève connecté, ou 404.
+fn own_hunt<'a>(db: &'a mut Db, id: &str, uid: &str) -> Result<&'a mut Hunt, ApiError> {
+    db.hunts
+        .get_mut(id)
+        .filter(|h| h.student_id == uid)
+        .ok_or_else(|| ApiError::not_found("Partie introuvable"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sentence(n: usize) -> String {
+        (0..n).map(|i| format!("mot{i}")).collect::<Vec<_>>().join(" ")
+    }
+
+    fn hunt(flags: &[bool]) -> Hunt {
+        Hunt {
+            id: "h".into(),
+            rounds: flags
+                .iter()
+                .enumerate()
+                .map(|(i, &is_original)| Round {
+                    original: format!("vraie {i}"),
+                    shown: if is_original { format!("vraie {i}") } else { format!("fausse {i}") },
+                    is_original,
+                    ..Round::default()
+                })
+                .collect(),
+            ..Hunt::default()
+        }
+    }
+
+    /// Sert puis répond à la manche courante.
+    fn play(h: &mut Hunt, mine: Option<bool>, wait_ms: u64) -> Value {
+        serve_next(h, 1_000).unwrap();
+        apply_answer(h, mine, 1_000 + wait_ms).unwrap().1
+    }
+
+    #[test]
+    fn pick_filters_by_length_and_caps_at_six() {
+        let text = format!(
+            "Jean Dupont\n{}. {}! {}? court\n{}",
+            sentence(6),
+            sentence(40),
+            sentence(41),
+            sentence(5)
+        );
+        let picked = pick_sentences(&text);
+        assert_eq!(picked.len(), 2);
+        let many: String = (0..10).map(|_| sentence(8) + ". ").collect();
+        assert_eq!(pick_sentences(&many).len(), 6);
+        assert!(pick_sentences("Trop court.").len() < 2);
+    }
+
+    #[test]
+    fn rounds_mix_original_and_reformulated() {
+        let originals: Vec<String> = (0..5).map(|i| format!("phrase {i}")).collect();
+        let alt: Vec<String> = (0..2).map(|i| format!("autre {i}")).collect();
+        let rounds = build_rounds(originals, alt);
+        assert_eq!(rounds.iter().filter(|r| !r.is_original).count(), 2);
+        assert!(rounds.iter().all(|r| r.is_original == (r.shown == r.original)));
+    }
+
+    #[test]
+    fn identical_reformulation_is_shown_as_original() {
+        let rounds = build_rounds(vec!["Le chat dort".into()], vec!["le chat dort !".into()]);
+        assert!(rounds[0].is_original);
+        assert_eq!(rounds[0].shown, "Le chat dort");
+    }
+
+    #[test]
+    fn win_threshold_is_two_thirds_rounded_up() {
+        assert_eq!(win_threshold(6), 4);
+        assert_eq!(win_threshold(5), 4);
+        assert_eq!(win_threshold(3), 2);
+        assert_eq!(win_threshold(2), 2);
+    }
+
+    #[test]
+    fn next_does_not_reroll_and_counts_down() {
+        let mut h = hunt(&[true, false]);
+        let a = serve_next(&mut h, 1_000).unwrap();
+        let b = serve_next(&mut h, 4_200).unwrap();
+        assert_eq!(a["sentence"], b["sentence"]);
+        assert_eq!(a["seconds"], json!(10));
+        assert_eq!(b["seconds"], json!(7));
+        assert_eq!(serve_next(&mut h, 99_000).unwrap()["seconds"], json!(0));
+    }
+
+    #[test]
+    fn answer_requires_served_round() {
+        let mut h = hunt(&[true]);
+        assert!(apply_answer(&mut h, Some(true), 5).is_err());
+    }
+
+    #[test]
+    fn correct_in_both_cases_and_wrong_otherwise() {
+        let mut h = hunt(&[true, false, true, false]);
+        let flags: Vec<bool> = h.rounds.iter().map(|r| r.is_original).collect();
+        assert_eq!(play(&mut h, Some(flags[0]), 2_000)["correct"], json!(true));
+        assert_eq!(play(&mut h, Some(flags[1]), 2_000)["correct"], json!(true));
+        assert_eq!(play(&mut h, Some(!flags[2]), 2_000)["correct"], json!(false));
+        assert_eq!(play(&mut h, None, 2_000)["correct"], json!(false));
+        assert!(h.finished && h.won == false && h.xp == 30 && h.bonus == 0);
+    }
+
+    #[test]
+    fn late_answer_counts_wrong_after_grace() {
+        let mut h = hunt(&[true, true]);
+        let ok = play(&mut h, Some(true), 11_500);
+        assert_eq!(ok["correct"], json!(true));
+        let late = play(&mut h, Some(true), 11_501);
+        assert_eq!((late["correct"].clone(), late["late"].clone()), (json!(false), json!(true)));
+    }
+
+    #[test]
+    fn perfect_game_finishes_with_bonus_and_no_replay() {
+        let mut h = hunt(&[true, true, false]);
+        for _ in 0..3 {
+            let truth = h.rounds.iter().find(|r| r.ms.is_none()).unwrap().is_original;
+            play(&mut h, Some(truth), 500);
+        }
+        assert!(h.finished && h.won);
+        assert_eq!((h.xp, h.bonus), (45, BONUS_XP));
+        assert!(serve_next(&mut h, 9).is_err());
+        assert!(apply_answer(&mut h, Some(true), 9).is_err());
+    }
+
+    #[test]
+    fn won_with_two_thirds_correct() {
+        let mut h = hunt(&[true, true, true]);
+        play(&mut h, Some(true), 100);
+        play(&mut h, Some(true), 100);
+        let last = play(&mut h, Some(false), 100);
+        assert_eq!(last["state"]["score"], json!(2));
+        assert!(h.won && h.bonus == 0);
+    }
+
+    #[test]
+    fn answer_reveals_original_but_view_never_leaks() {
+        let mut h = hunt(&[false, true]);
+        let before = hunt_view(&h).to_string();
+        for leak in ["fausse", "vraie", "is_original", "shown", "original"] {
+            assert!(!before.contains(leak), "{leak}");
+        }
+        let served = serve_next(&mut h, 0).unwrap().to_string();
+        assert!(!served.contains("vraie") && !served.contains("original"));
+        let first = h.rounds[0].original.clone();
+        let r = apply_answer(&mut h, Some(true), 100).unwrap().1;
+        assert_eq!(r["original"], json!(first));
+        assert!(!r["state"].to_string().contains("shown"));
+    }
+
+    #[test]
+    fn legacy_hunt_json_has_no_rounds() {
+        let h: Hunt = serde_json::from_str(
+            r#"{"id":"x","assignment_id":"a","student_id":"s","words":["a"],"faults":{},"fixed":[],"lives":3,"xp":0,"bonus":0,"finished":false,"won":false,"missed_rules":[]}"#,
+        )
+        .unwrap();
+        assert!(h.rounds.is_empty());
+    }
+}

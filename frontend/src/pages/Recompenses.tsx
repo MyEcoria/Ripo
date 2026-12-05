@@ -4,7 +4,7 @@ import { Back, Loading, Phone, Ripo } from "../ui";
 
 const CATALOGUE = [
   { nom: "Duelliste", how: "Tenir les 2 manches" },
-  { nom: "Œil de lynx", how: "Chasse sans perdre de cœur" },
+  { nom: "Œil de lynx", how: "Reconnaître 2 phrases sur 3 à « Qui a écrit ça ? »" },
   { nom: "Régulier", how: "4 devoirs d’affilée" },
   { nom: "Orateur", how: "3 répliques à l’oral" },
   { nom: "Éclair", how: "Répliquer en moins de 30 s" },

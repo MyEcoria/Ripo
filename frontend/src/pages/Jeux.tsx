@@ -23,7 +23,7 @@ export default function Jeux() {
       </Phone>
     );
   }
-  const allDone = (!a.duel || st.duel_rounds_done >= 2) && (!a.hunt || st.hunt_won);
+  const allDone = (!a.duel || st.duel_rounds_done >= 2) && (!a.hunt || st.hunt_finished);
 
   return (
     <Phone page="duo">
@@ -52,10 +52,10 @@ export default function Jeux() {
       )}
       {a.hunt && (
         <div className="card pink">
-          <h2 style={{ fontSize: 22, fontWeight: 800 }}>La chasse à l’erreur</h2>
-          <div className="muted">Trouve 3 erreurs sans perdre tes 3 cœurs.</div>
+          <h2 style={{ fontSize: 22, fontWeight: 800 }}>Qui a écrit ça ?</h2>
+          <div className="muted">Une phrase de ta copie, ou une imitation ? 10 secondes pour trancher.</div>
           <div className="pill">Jusqu’à 100 XP · badge Œil de lynx</div>
-          <Link className="btn" to={`/eleve/devoir/${id}/chasse`}>{st.hunt_won ? "Chasse réussie" : "Partir en chasse"}</Link>
+          <Link className="btn" to={`/eleve/devoir/${id}/chasse`}>{st.hunt_finished ? "Partie terminée" : "Jouer"}</Link>
         </div>
       )}
       </div>

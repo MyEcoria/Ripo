@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::db::{AppState, Role, User};
 
+#[derive(Debug)]
 pub struct ApiError(pub StatusCode, pub String);
 
 impl ApiError {

@@ -154,7 +154,7 @@ export default function Duel() {
           <Ripo mood="win" size={130} />
           <h1 style={{ fontSize: 36, lineHeight: 1.1 }}>Duel remporté !</h1>
           <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5 }}>Tu as tenu les deux manches : + 100 XP et le badge Duelliste.</p>
-          <Link className="btn yellow" style={{ alignSelf: "stretch" }} to={`/eleve/devoir/${id}/chasse`}>Enchaîner avec la chasse</Link>
+          <Link className="btn yellow" style={{ alignSelf: "stretch" }} to={`/eleve/devoir/${id}/chasse`}>Enchaîner avec « Qui a écrit ça ? »</Link>
           <Link className="btn ghost" style={{ alignSelf: "stretch" }} to={`/eleve/devoir/${id}/jeux`}>Plus tard : salle de jeux</Link>
         </div>
       )}

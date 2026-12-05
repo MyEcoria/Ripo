@@ -1,23 +1,20 @@
-use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use rand::seq::SliceRandom;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::ai::{fallback_hunt, score_answer, strip_punct, HuntPlan};
+use crate::ai::score_answer;
 use crate::auth::{check_password_async, hash_password_async, ApiError, Auth};
 use crate::db::*;
+use crate::hunt::{hunt_answer, hunt_next, hunt_start};
 
-type ApiResult = Result<Json<Value>, ApiError>;
+pub type ApiResult = Result<Json<Value>, ApiError>;
 
 pub const DUEL_SECONDS: u32 = 60;
 const DUEL_ROUND_XP: u32 = 50;
-const HUNT_ERROR_XP: u32 = 20;
-const HUNT_BONUS_XP: u32 = 40;
 const MAX_NAME: usize = 100;
 const MAX_ANSWER: usize = 2_000;
 const MAX_PAGE: usize = 20_000;
@@ -42,9 +39,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/assignments/{id}/hunt/start", post(hunt_start))
         .route("/api/assignments/{id}/reward", get(reward))
         .route("/api/assignments/{id}/tracking", get(tracking))
-        .route("/api/hunts/{id}/tap", post(hunt_tap))
-        .route("/api/hunts/{id}/fix", post(hunt_fix))
-        .route("/api/hunts/{id}/hint", post(hunt_hint))
+        .route("/api/hunts/{id}/next", post(hunt_next))
+        .route("/api/hunts/{id}/answer", post(hunt_answer))
         .with_state(state)
 }
 
@@ -100,7 +96,7 @@ fn parse_emails(list: &[String]) -> Result<Vec<String>, ApiError> {
     Ok(out)
 }
 
-fn save(st: &AppState, db: &Db) {
+pub fn save(st: &AppState, db: &Db) {
     db.save(&st.path);
 }
 
@@ -367,7 +363,7 @@ fn assignment_view(db: &Db, a: &Assignment, student: Option<&User>) -> Value {
             .duel(&a.id, &s.id)
             .map(|d| d.answers.len() >= 2)
             .unwrap_or(false));
-        v["hunt_done"] = json!(db.hunt_for(&a.id, &s.id).map(|h| h.won).unwrap_or(false));
+        v["hunt_done"] = json!(db.hunt_for(&a.id, &s.id).map(|h| h.finished).unwrap_or(false));
     }
     v
 }
@@ -468,7 +464,7 @@ async fn create_assignment(
     Ok(Json(v))
 }
 
-fn student_assignment(db: &Db, u: &User, id: &str) -> Result<Assignment, ApiError> {
+pub fn student_assignment(db: &Db, u: &User, id: &str) -> Result<Assignment, ApiError> {
     let a = db
         .assignments
         .iter()
@@ -682,266 +678,6 @@ async fn duel_answer(
     ))
 }
 
-// ---------- chasse à l'erreur ----------
-
-fn hunt_view(h: &Hunt) -> Value {
-    let words: Vec<Value> = h
-        .words
-        .iter()
-        .enumerate()
-        .map(|(i, w)| match h.faults.get(&i) {
-            Some(f) if h.fixed.contains(&i) => {
-                json!({ "text": format!("{}{}", f.right, f.suffix), "fixed": true })
-            }
-            _ => json!({ "text": w, "fixed": false }),
-        })
-        .collect();
-    json!({
-        "id": h.id, "words": words, "lives": h.lives, "found": h.fixed.len(), "total": h.faults.len(),
-        "finished": h.finished, "won": h.won, "xp": h.xp + h.bonus,
-    })
-}
-
-fn build_hunt(plan: HuntPlan) -> Option<(Vec<String>, HashMap<usize, Fault>)> {
-    let mut words: Vec<String> = plan.passage.split_whitespace().map(String::from).collect();
-    let mut faults: HashMap<usize, Fault> = HashMap::new();
-    for c in plan.corruptions {
-        let idx = words.iter().enumerate().position(|(i, w)| {
-            !faults.contains_key(&i) && strip_punct(w).0.to_lowercase() == c.word.to_lowercase()
-        })?;
-        let (core, suffix) = strip_punct(&words[idx]);
-        let (right, suffix) = (core.to_string(), suffix.to_string());
-        if c.wrong.is_empty() || c.wrong == right {
-            return None;
-        }
-        let mut options = c.options.clone();
-        if !options.contains(&right) {
-            options.push(right.clone());
-        }
-        options.truncate(4);
-        if !options.contains(&right) {
-            options[0] = right.clone();
-        }
-        options.shuffle(&mut rand::rng());
-        words[idx] = format!("{}{}", c.wrong, suffix);
-        faults.insert(
-            idx,
-            Fault {
-                right,
-                wrong: c.wrong,
-                suffix,
-                options,
-                rule: c.rule,
-            },
-        );
-    }
-    (faults.len() == 3).then_some((words, faults))
-}
-
-async fn hunt_start(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
-    let u = auth.require(Role::Student)?;
-    let text = {
-        let db = st.db.lock().unwrap();
-        let a = student_assignment(&db, &u, &id)?;
-        if !a.hunt {
-            return Err(ApiError::bad("Ce devoir n'a pas de chasse à l'erreur."));
-        }
-        if let Some(h) = db.hunt_for(&id, &u.id) {
-            // Une chasse perdue peut être rejouée avec un nouvel extrait ; sinon on reprend.
-            if !(h.finished && !h.won) {
-                return Ok(Json(hunt_view(h)));
-            }
-        }
-        db.submission(&id, &u.id)
-            .map(|s| s.text.clone())
-            .ok_or_else(|| ApiError::conflict("Envoie d'abord ta copie."))?
-    };
-    let plan = st.ai.hunt_plan(&text).await;
-    let (words, faults) = match build_hunt(plan) {
-        Some(x) => x,
-        None => build_hunt(fallback_hunt(&text)).ok_or_else(|| {
-            ApiError(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Ta copie est trop courte pour la chasse.".into(),
-            )
-        })?,
-    };
-    let mut db = st.db.lock().unwrap();
-    db.hunts
-        .retain(|_, h| !(h.assignment_id == id && h.student_id == u.id));
-    let h = Hunt {
-        id: new_id(),
-        assignment_id: id,
-        student_id: u.id,
-        words,
-        faults,
-        fixed: HashSet::new(),
-        lives: 3,
-        xp: 0,
-        bonus: 0,
-        finished: false,
-        won: false,
-        missed_rules: vec![],
-    };
-    let v = hunt_view(&h);
-    db.hunts.insert(h.id.clone(), h);
-    save(&st, &db);
-    Ok(Json(v))
-}
-
-#[derive(Deserialize)]
-struct TapBody {
-    index: usize,
-}
-
-#[derive(Deserialize)]
-struct FixBody {
-    index: usize,
-    choice: String,
-}
-
-/// Chasse en cours de l'élève, ou 404 / 409.
-fn active_hunt<'a>(db: &'a mut Db, id: &str, uid: &str) -> Result<&'a mut Hunt, ApiError> {
-    let h = db
-        .hunts
-        .get_mut(id)
-        .filter(|h| h.student_id == uid)
-        .ok_or_else(|| ApiError::not_found("Chasse introuvable"))?;
-    if h.finished {
-        return Err(ApiError::conflict("La chasse est terminée."));
-    }
-    Ok(h)
-}
-
-/// Vérifie qu'un index désigne un mot pas encore corrigé.
-fn check_index(h: &Hunt, index: usize) -> Result<(), ApiError> {
-    if index >= h.words.len() || h.fixed.contains(&index) {
-        return Err(ApiError::bad("Mot invalide."));
-    }
-    Ok(())
-}
-
-/// Mot correct désigné comme erreur : coûte une vie (même règle pour /tap et /fix).
-fn miss_view(h: &mut Hunt, index: usize) -> Value {
-    let word = strip_punct(&h.words[index]).0.to_string();
-    lose_life(h);
-    json!({ "fault": false, "message": format!("« {word} » est correct. Cherche encore !"), "hunt": hunt_view(h) })
-}
-
-fn lose_life(h: &mut Hunt) {
-    h.lives = h.lives.saturating_sub(1);
-    if h.lives == 0 {
-        h.finished = true;
-    }
-}
-
-async fn hunt_tap(
-    State(st): State<AppState>,
-    auth: Auth,
-    Path(id): Path<String>,
-    Json(b): Json<TapBody>,
-) -> ApiResult {
-    let u = auth.require(Role::Student)?;
-    let mut db = st.db.lock().unwrap();
-    let h = active_hunt(&mut db, &id, &u.id)?;
-    check_index(h, b.index)?;
-    let v = match h.faults.get(&b.index) {
-        Some(f) => {
-            json!({ "fault": true, "options": f.options, "word": strip_punct(&h.words[b.index]).0, "hunt": hunt_view(h) })
-        }
-        None => miss_view(h, b.index),
-    };
-    save(&st, &db);
-    Ok(Json(v))
-}
-
-async fn hunt_fix(
-    State(st): State<AppState>,
-    auth: Auth,
-    Path(id): Path<String>,
-    Json(b): Json<FixBody>,
-) -> ApiResult {
-    let u = auth.require(Role::Student)?;
-    let mut db = st.db.lock().unwrap();
-    let h = active_hunt(&mut db, &id, &u.id)?;
-    check_index(h, b.index)?;
-    let Some(f) = h.faults.get(&b.index).cloned() else {
-        // Même sanction qu'un mauvais /tap : pas de sondage gratuit des erreurs.
-        let mut v = miss_view(h, b.index);
-        v["correct"] = json!(false);
-        save(&st, &db);
-        return Ok(Json(v));
-    };
-    let (correct, gain, message) = apply_fix(h, b.index, &f, &b.choice);
-    let view = hunt_view(h);
-    let won = h.won;
-    db.add_xp(&u.id, gain);
-    if won {
-        db.give_badge(&u.id, "Œil de lynx");
-    }
-    save(&st, &db);
-    Ok(Json(
-        json!({ "correct": correct, "message": message, "hunt": view }),
-    ))
-}
-
-/// Applique une correction proposée : (juste ?, XP gagné, message).
-fn apply_fix(h: &mut Hunt, index: usize, f: &Fault, choice: &str) -> (bool, u32, String) {
-    if choice != f.right {
-        h.missed_rules.push(f.rule.clone());
-        lose_life(h);
-        return (false, 0, "Pas encore. Essaie une autre forme.".to_string());
-    }
-    h.fixed.insert(index);
-    h.xp += HUNT_ERROR_XP;
-    if h.fixed.len() < h.faults.len() {
-        return (true, HUNT_ERROR_XP, format!("Bien vu ! {}", f.rule));
-    }
-    h.finished = true;
-    h.won = true;
-    if h.lives < 3 {
-        return (
-            true,
-            HUNT_ERROR_XP,
-            format!("Bien vu ! {} Chasse réussie !", f.rule),
-        );
-    }
-    h.bonus = HUNT_BONUS_XP;
-    (
-        true,
-        HUNT_ERROR_XP + HUNT_BONUS_XP,
-        format!("Bien vu ! {} Sans faute : bonus de 40 XP !", f.rule),
-    )
-}
-
-async fn hunt_hint(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
-    let u = auth.require(Role::Student)?;
-    let mut db = st.db.lock().unwrap();
-    let h = active_hunt(&mut db, &id, &u.id)?;
-    let mut idx: Vec<usize> = h
-        .faults
-        .keys()
-        .copied()
-        .filter(|i| !h.fixed.contains(i))
-        .collect();
-    idx.sort();
-    let i = idx[0];
-    let near = if i > 0 {
-        strip_punct(&h.words[i - 1]).0.to_string()
-    } else {
-        strip_punct(&h.words[i]).0.to_string()
-    };
-    lose_life(h);
-    let message = if i > 0 {
-        format!("Indice : regarde le mot juste après « {near} ».")
-    } else {
-        "Indice : regarde le tout premier mot.".to_string()
-    };
-    let v = json!({ "message": message, "hunt": hunt_view(h) });
-    save(&st, &db);
-    Ok(Json(v))
-}
-
 // ---------- coffre ----------
 
 async fn reward(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
@@ -951,7 +687,7 @@ async fn reward(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) 
     let duel = db.duel(&id, &u.id);
     let hunt = db.hunt_for(&id, &u.id);
     let duel_done = !a.duel || duel.map(|d| d.answers.len() >= 2).unwrap_or(false);
-    let hunt_done = !a.hunt || hunt.map(|h| h.won).unwrap_or(false);
+    let hunt_done = !a.hunt || hunt.map(|h| h.finished).unwrap_or(false);
     let duel_xp = duel.map(|d| d.xp).unwrap_or(0);
     let hunt_xp = hunt.map(|h| h.xp).unwrap_or(0);
     let bonus = hunt.map(|h| h.bonus).unwrap_or(0);
@@ -965,12 +701,12 @@ async fn reward(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) 
 // ---------- suivi professeur ----------
 
 fn confidence(duel: Option<&Duel>, hunt: Option<&Hunt>) -> Option<u32> {
-    // Il faut avoir joué le duel pour avoir une estimation ; la chasse l'affine.
+    // Il faut avoir joué le duel pour avoir une estimation ; « Qui a écrit ça ? » l'affine.
     let d = duel.filter(|d| d.answers.len() >= 2)?;
     let duel_score = d.answers.iter().map(|a| a.score).sum::<f32>() / d.answers.len() as f32;
-    let score = match hunt.filter(|h| h.finished) {
+    let score = match hunt.filter(|h| h.finished && !h.rounds.is_empty()) {
         Some(h) => {
-            let hs = 0.6 * (h.fixed.len() as f32 / 3.0) + 0.4 * (h.lives as f32 / 3.0);
+            let hs = crate::hunt::score(h) as f32 / h.rounds.len() as f32;
             0.6 * duel_score + 0.4 * hs
         }
         None => duel_score,
@@ -992,7 +728,6 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
         .find(|c| c.id == a.class_id)
         .ok_or_else(|| ApiError::not_found("Classe introuvable"))?;
     let (mut copies, mut duels_done, mut hunts_done) = (0, 0, 0);
-    let mut rules: HashMap<String, u32> = HashMap::new();
     let mut confs: Vec<u32> = vec![];
     let mut rows = vec![];
     for email in &class.emails {
@@ -1015,13 +750,8 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
         if duel_ok {
             duels_done += 1;
         }
-        if hunt.map(|h| h.won).unwrap_or(false) {
+        if hunt.map(|h| h.finished).unwrap_or(false) {
             hunts_done += 1;
-        }
-        if let Some(h) = hunt {
-            for r in &h.missed_rules {
-                *rules.entry(r.clone()).or_default() += 1;
-            }
         }
         let conf = confidence(duel, hunt);
         if let Some(c) = conf {
@@ -1045,8 +775,8 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
             .unwrap_or(false)
         {
             "Réponse hors temps"
-        } else if hunt.map(|h| h.lives < 3).unwrap_or(false) {
-            "Erreurs à revoir"
+        } else if hunt.map(|h| h.finished && !h.won).unwrap_or(false) {
+            "Peu de phrases reconnues"
         } else {
             "—"
         };
@@ -1054,13 +784,10 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
             "name": name, "email": email,
             "copy": sub.map(|s| format!("Reçue · {} page{}", s.pages.len(), if s.pages.len() > 1 { "s" } else { "" })).unwrap_or_else(|| "En attente".into()),
             "replies": duel.map(|d| format!("{} / 2", d.answers.len())).unwrap_or_else(|| "—".into()),
-            "errors": hunt.map(|h| format!("{} / 3", h.fixed.len())).unwrap_or_else(|| "—".into()),
+            "recognized": hunt.filter(|h| h.finished).map(|h| format!("{} / {}", crate::hunt::score(h), h.rounds.len())).unwrap_or_else(|| "—".into()),
             "confidence": conf, "note": note,
         }));
     }
-    let mut blocks: Vec<(String, u32)> = rules.into_iter().collect();
-    blocks.sort_by_key(|b| std::cmp::Reverse(b.1));
-    let blocks: Vec<String> = blocks.into_iter().take(3).map(|(r, _)| r).collect();
     let avg = if confs.is_empty() {
         None
     } else {
@@ -1072,7 +799,7 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
             "copies": copies, "students": class.emails.len(), "duels_done": duels_done,
             "hunts_done": hunts_done, "avg_confidence": avg, "evaluated": confs.len(),
         },
-        "blocks": blocks, "students": rows,
+        "students": rows,
     })))
 }
 
@@ -1080,30 +807,6 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
 mod tests {
     use super::*;
     use crate::auth::hash_password;
-
-    fn hunt() -> Hunt {
-        let fault = Fault {
-            right: "chat".into(),
-            wrong: "chats".into(),
-            suffix: String::new(),
-            options: vec![],
-            rule: "accord".into(),
-        };
-        Hunt {
-            id: "h".into(),
-            assignment_id: "a".into(),
-            student_id: "s".into(),
-            words: vec!["le".into(), "chats".into(), "dort.".into()],
-            faults: HashMap::from([(1, fault)]),
-            fixed: HashSet::new(),
-            lives: 3,
-            xp: 0,
-            bonus: 0,
-            finished: false,
-            won: false,
-            missed_rules: vec![],
-        }
-    }
 
     fn body(role: Role) -> RegisterBody {
         RegisterBody {
@@ -1223,33 +926,6 @@ mod tests {
             parse_emails(&many[..MAX_EMAILS]).map(|v| v.len()).ok(),
             Some(MAX_EMAILS)
         );
-    }
-
-    #[test]
-    fn miss_costs_a_life() {
-        let mut h = hunt();
-        let v = miss_view(&mut h, 0);
-        assert_eq!(h.lives, 2);
-        assert_eq!(v["fault"], json!(false));
-    }
-
-    #[test]
-    fn check_index_rejects_out_of_range_and_fixed() {
-        let mut h = hunt();
-        assert!(check_index(&h, 3).is_err());
-        h.fixed.insert(1);
-        assert!(check_index(&h, 1).is_err());
-        assert!(check_index(&h, 0).is_ok());
-    }
-
-    #[test]
-    fn apply_fix_right_and_wrong() {
-        let mut h = hunt();
-        let f = h.faults[&1].clone();
-        assert!(!apply_fix(&mut h, 1, &f, "chien").0);
-        assert_eq!(h.lives, 2);
-        let (ok, gain, _) = apply_fix(&mut h, 1, &f, "chat");
-        assert!(ok && h.won && gain == HUNT_ERROR_XP);
     }
 
     #[test]

@@ -4,14 +4,14 @@ import { api, formatDate, post, type ClassInfo } from "../api";
 import { useAuth } from "../auth";
 import { Loading, TeacherBar } from "../ui";
 
-const FAUTES = "Il repère des fautes dans un extrait de sa copie.";
+const FAUTES = "Il doit reconnaître ses propres phrases parmi des imitations.";
 const TYPES: Record<string, { titre: string; defi: string; chasse: string }> = {
   "Dissertation": { titre: "Les réseaux sociaux rapprochent-ils les gens ?", defi: "Il justifie ses arguments et ses exemples.", chasse: FAUTES },
   "Commentaire de texte": { titre: "Commenter l’extrait distribué en classe", defi: "Il défend son interprétation avec des citations.", chasse: FAUTES },
   "Rédaction": { titre: "Raconte un souvenir qui t’a marqué", defi: "Il explique ses choix de récit et de vocabulaire.", chasse: FAUTES },
-  "Grammaire et conjugaison": { titre: "Accorder le verbe avec son sujet", defi: "Il explique la règle utilisée pour chaque réponse.", chasse: "Il repère des phrases fausses proches de l’exercice." },
-  "Questions de lecture": { titre: "Questions sur le chapitre lu", defi: "Il justifie ses réponses avec des passages du livre.", chasse: "Il repère des affirmations fausses sur le texte." },
-  "Autre…": { titre: "", defi: "Il explique les choix faits dans sa copie.", chasse: "Il repère des erreurs construites à partir de votre sujet." },
+  "Grammaire et conjugaison": { titre: "Accorder le verbe avec son sujet", defi: "Il explique la règle utilisée pour chaque réponse.", chasse: "Il doit reconnaître ses propres phrases parmi des imitations." },
+  "Questions de lecture": { titre: "Questions sur le chapitre lu", defi: "Il justifie ses réponses avec des passages du livre.", chasse: "Il doit reconnaître ses propres phrases parmi des imitations." },
+  "Autre…": { titre: "", defi: "Il explique les choix faits dans sa copie.", chasse: "Il doit reconnaître ses propres phrases parmi des imitations." },
 };
 const MODES = ["À l’écrit", "À l’oral", "Au choix"];
 
@@ -83,7 +83,7 @@ export default function ProfDevoir() {
             <div style={{ fontWeight: 700 }}>Jeux après la photo</div>
             <div className="row wrap">
               <button className={`toggle ${defi ? "on" : ""}`} aria-pressed={defi} onClick={() => maj(() => setDefi(!defi))}>{defi ? "✓ " : "+ "}Défi puis réplique</button>
-              <button className={`toggle ${chasse ? "on" : ""}`} aria-pressed={chasse} onClick={() => maj(() => setChasse(!chasse))}>{chasse ? "✓ " : "+ "}Chasse à l’erreur</button>
+              <button className={`toggle ${chasse ? "on" : ""}`} aria-pressed={chasse} onClick={() => maj(() => setChasse(!chasse))}>{chasse ? "✓ " : "+ "}Qui a écrit ça ?</button>
             </div>
           </div>
           {defi && (
@@ -104,7 +104,7 @@ export default function ProfDevoir() {
             <div className="small">{date ? `À rendre ${formatDate(date)}` : "Date à choisir"}</div>
           </div>
           {defi && <div className="preview-box"><b>Défi puis réplique</b>{d.defi} Réponse : {mode.toLowerCase()}.</div>}
-          {chasse && <div className="preview-box"><b>Chasse à l'erreur</b>{d.chasse}</div>}
+          {chasse && <div className="preview-box"><b>Qui a écrit ça ?</b>{d.chasse}</div>}
           <div className="err" aria-live="polite">{message}</div>
           {!done ? (
             <button className="btn yellow" onClick={envoyer}>Donner le devoir</button>

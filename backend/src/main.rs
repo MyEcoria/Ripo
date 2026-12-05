@@ -1,6 +1,7 @@
 mod ai;
 mod auth;
 mod db;
+mod hunt;
 mod routes;
 
 use std::sync::{Arc, Mutex};

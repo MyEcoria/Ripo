@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -87,29 +87,31 @@ pub struct Duel {
     pub xp: u32,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Fault {
-    pub right: String,
-    pub wrong: String,
-    pub suffix: String,
-    pub options: Vec<String>,
-    pub rule: String,
+/// Une manche de « Qui a écrit ça ? » : une phrase, montrée telle quelle ou reformulée.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Round {
+    pub original: String,
+    pub shown: String,
+    pub is_original: bool,
+    pub started_ms: Option<u64>,
+    pub answer: Option<bool>,
+    pub correct: bool,
+    pub late: bool,
+    pub ms: Option<u64>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Hunt {
     pub id: String,
     pub assignment_id: String,
     pub student_id: String,
-    pub words: Vec<String>,
-    pub faults: HashMap<usize, Fault>,
-    pub fixed: HashSet<usize>,
-    pub lives: u8,
+    pub rounds: Vec<Round>,
     pub xp: u32,
     pub bonus: u32,
     pub finished: bool,
     pub won: bool,
-    pub missed_rules: Vec<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -134,6 +136,14 @@ pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Millisecondes depuis l'époque Unix (chronomètre des manches).
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }
 
@@ -175,8 +185,12 @@ impl Db {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Db::default()),
             other => other.map_err(|e| e.to_string()),
         };
-        text.and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
-            .map_err(|cause| Self::quarantine(path, &cause))
+        let mut db: Db = text
+            .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+            .map_err(|cause| Self::quarantine(path, &cause))?;
+        // Ancien format de la chasse (sans manches) : abandonné.
+        db.hunts.retain(|_, h| !h.rounds.is_empty());
+        Ok(db)
     }
 
     /// Copie le fichier illisible en `<path>.bad-<secondes unix>` et décrit l'erreur.
@@ -291,6 +305,16 @@ mod tests {
             .count();
         assert_eq!(backups, 1);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{pas du json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_hunts_are_dropped_on_load() {
+        let dir = temp_dir();
+        let path = dir.join("data.json").to_string_lossy().to_string();
+        let old = r#"{"hunts":{"a":{"id":"a","assignment_id":"x","student_id":"s","words":[],"faults":{},"won":true}},"users":{},"sessions":{},"classes":[],"assignments":[],"submissions":[],"duels":[]}"#;
+        std::fs::write(&path, old).unwrap();
+        assert!(Db::load(&path).hunts.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

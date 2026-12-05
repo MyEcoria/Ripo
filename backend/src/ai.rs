@@ -1,9 +1,7 @@
-//! Appels à l'API Claude (OCR des copies, questions du duel, erreurs de la chasse),
+//! Appels à l'API Claude (OCR des copies, questions du duel, reformulations de « Qui a écrit ça ? »),
 //! avec des solutions de repli locales quand aucune clé n'est configurée.
 
-use rand::seq::{IndexedRandom, SliceRandom};
-use rand::Rng;
-use serde::Deserialize;
+use rand::seq::IndexedRandom;
 use serde_json::{json, Value};
 
 pub struct Ai {
@@ -12,19 +10,6 @@ pub struct Ai {
     model_duel: String,
     model_hunt: String,
     http: reqwest::Client,
-}
-
-#[derive(Clone, Deserialize)]
-pub struct Corruption {
-    pub word: String,
-    pub wrong: String,
-    pub options: Vec<String>,
-    pub rule: String,
-}
-
-pub struct HuntPlan {
-    pub passage: String,
-    pub corruptions: Vec<Corruption>,
 }
 
 /// Modèle d'une tâche : variable dédiée, sinon ANTHROPIC_MODEL, sinon la valeur par défaut.
@@ -163,17 +148,29 @@ impl Ai {
         if self.enabled() {
             let prompt = format!(
                 "Sujet du devoir : {title}\n\nCopie de l'élève :\n{text}\n\n\
-                 Écris deux questions en français, adressées à l'élève (tutoiement), qui vérifient qu'il a lui-même écrit cette copie :\n\
-                 1) une question précise sur un argument ou une phrase qu'il a écrit (pourquoi, exemple précis) ;\n\
-                 2) une contre-attaque : une objection à son idée à laquelle il doit répondre.\n\
-                 Cite un court passage de sa copie dans chaque question. Réponds uniquement en JSON : {{\"questions\":[\"...\",\"...\"]}}"
+                 Écris deux questions, en français et en tutoyant l'élève, auxquelles seul l'auteur de cette copie peut bien répondre.\n\n\
+                 Règles :\n\
+                 - Interdit : une question à laquelle on peut répondre avec une culture générale ou du bon sens, sans avoir lu la copie \
+                 (par exemple « Donne un exemple de métier mal payé » ou « Pourquoi faut-il travailler ? »).\n\
+                 - Chaque question porte sur un choix personnel fait dans la copie : la position que l'élève défend, la façon dont il nuance \
+                 ou concilie deux idées, pourquoi il a choisi tel exemple ou telle référence plutôt qu'une autre, comment deux de ses parties \
+                 s'articulent, ce qu'il veut dire par une formule à lui.\n\
+                 - Ne donne jamais toi-même la réponse : pas de citation, pas les exemples, les noms, les références ni la conclusion de l'élève. \
+                 Désigne seulement le passage par sa place et son thème (« dans ta deuxième partie, pour montrer que… »). \
+                 L'élève doit retrouver ce qu'il a écrit ET le justifier.\n\
+                 - Question 1 (le défi) : lui faire retrouver et expliquer un choix précis de sa copie (quel exemple ou quelle référence \
+                 il a pris à tel endroit et pourquoi, ou quelle position il défend sur un point précis).\n\
+                 - Question 2 (la contre-attaque) : une objection précise contre une idée de la copie ; il doit défendre ou nuancer SA thèse, \
+                 en restant cohérent avec ce qu'il a écrit.\n\
+                 - Chaque question tient en deux phrases au maximum, avec des mots simples d'élève de lycée.\n\n\
+                 Réponds uniquement en JSON : {{\"questions\":[\"...\",\"...\"]}}"
             );
             if let Ok(r) = self
                 .ask(
                     &self.model_duel,
-                    "Tu es un professeur exigeant et bienveillant.",
+                    "Tu es un professeur de français exigeant et bienveillant, chargé de vérifier qu'un élève est bien l'auteur de sa copie.",
                     json!(prompt),
-                    600,
+                    1500,
                 )
                 .await
             {
@@ -195,40 +192,57 @@ impl Ai {
         fallback_questions(text)
     }
 
-    /// Un extrait de la copie où l'on glisse 3 fautes.
-    pub async fn hunt_plan(&self, text: &str) -> HuntPlan {
-        if self.enabled() {
-            let prompt = format!(
-                "Copie de l'élève :\n{text}\n\n\
-                 Choisis un extrait de 30 à 45 mots, recopié mot pour mot dans la copie. Choisis 3 mots de cet extrait \
-                 (loin les uns des autres) que l'on peut remplacer par une version fausse plausible (accord, conjugaison, \
-                 homophone, orthographe). Pour chaque mot : \"word\" = le mot exact de l'extrait (sans ponctuation), \
-                 \"wrong\" = la version fausse, \"options\" = 3 formes dont la bonne (word), \"rule\" = la règle en une phrase.\n\
-                 Réponds uniquement en JSON : {{\"passage\":\"...\",\"errors\":[{{\"word\":\"\",\"wrong\":\"\",\"options\":[\"\",\"\",\"\"],\"rule\":\"\"}}]}}"
-            );
-            if let Ok(r) = self
-                .ask(
-                    &self.model_hunt,
-                    "Tu es un correcteur de français.",
-                    json!(prompt),
-                    900,
-                )
-                .await
-            {
-                if let Some(v) = parse_json(&r) {
-                    let passage = v["passage"].as_str().unwrap_or("").to_string();
-                    let errs: Vec<Corruption> =
-                        serde_json::from_value(v["errors"].clone()).unwrap_or_default();
-                    if errs.len() == 3 && passage.split_whitespace().count() >= 15 {
-                        return HuntPlan {
-                            passage,
-                            corruptions: errs,
-                        };
-                    }
-                }
-            }
-        }
-        fallback_hunt(text)
+    /// Reformule chaque phrase (même forme, autre tournure). Repli local si la réponse est invalide.
+    pub async fn reformulate(&self, originals: &[String]) -> Vec<String> {
+        let ai = if self.enabled() && !originals.is_empty() {
+            self.ask_reformulations(originals).await
+        } else {
+            vec![]
+        };
+        originals
+            .iter()
+            .enumerate()
+            .map(|(i, o)| match ai.get(i) {
+                Some(r) if valid_reformulation(o, r) => r.trim().to_string(),
+                _ => local_reformulation(o),
+            })
+            .collect()
+    }
+
+    /// Une seule requête pour toutes les phrases ; liste vide en cas d'échec.
+    async fn ask_reformulations(&self, originals: &[String]) -> Vec<String> {
+        let list: String = originals
+            .iter()
+            .enumerate()
+            .map(|(i, s)| format!("{}. {s}\n", i + 1))
+            .collect();
+        // Le contexte scolaire est explicite : sans lui, le modèle prend la demande pour de l'aide à la triche et refuse.
+        let prompt = format!(
+            "Contexte : application scolaire utilisée par un professeur de français. Après avoir rendu sa copie, l'élève joue à \
+             « Qui a écrit ça ? » : on lui montre des phrases et il doit dire, en 10 secondes, si chacune vient bien de sa copie \
+             ou si c'est une variante. Ce jeu aide le professeur à vérifier que l'élève connaît le texte qu'il a rendu. \
+             Il nous faut donc des variantes crédibles des phrases de l'élève.\n\n\
+             Phrases de la copie de l'élève :\n{list}\n\
+             Pour chaque phrase, écris une variante :\n\
+             - même idée générale, mêmes références (noms, œuvres), même personne grammaticale ;\n\
+             - même longueur à 3 mots près et même niveau de langue (celui d'un lycéen, sans style plus soutenu) ;\n\
+             - formulée avec d'autres mots ou une autre construction, avec un petit détail changé (un adjectif, un exemple, une nuance) ;\n\
+             - une phrase française correcte et naturelle, qui pourrait vraisemblablement se trouver dans la copie.\n\n\
+             Réponds uniquement en JSON, dans le même ordre et en même nombre : {{\"phrases\":[\"...\", \"...\"]}}"
+        );
+        let reply = self
+            .ask(
+                &self.model_hunt,
+                "Tu prépares le matériel d'un jeu de classe pour un professeur de français.",
+                json!(prompt),
+                3000,
+            )
+            .await
+            .unwrap_or_default();
+        parse_json(&reply)
+            .and_then(|v| v["phrases"].as_array().cloned())
+            .map(|a| a.iter().map(|p| p.as_str().unwrap_or("").to_string()).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -280,68 +294,116 @@ fn fallback_questions(text: &str) -> Vec<String> {
     ]
 }
 
-pub fn strip_punct(w: &str) -> (&str, &str) {
-    let core = w.trim_end_matches(|c: char| !c.is_alphanumeric());
-    (core, &w[core.len()..])
+/// Minuscules, espaces simples, sans ponctuation : sert à comparer deux phrases.
+fn normalize(s: &str) -> String {
+    let cleaned: String = s
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn swap_letters(word: &str, rng: &mut impl Rng) -> String {
-    let mut c: Vec<char> = word.chars().collect();
-    let spots: Vec<usize> = (1..c.len().saturating_sub(2))
-        .filter(|&i| c[i] != c[i + 1])
-        .collect();
-    if let Some(&i) = spots.choose(rng) {
-        c.swap(i, i + 1);
-    }
-    c.into_iter().collect()
+/// Vrai si deux phrases sont identiques une fois normalisées.
+pub fn same_sentence(a: &str, b: &str) -> bool {
+    normalize(a) == normalize(b)
 }
 
-pub fn fallback_hunt(text: &str) -> HuntPlan {
-    let mut rng = rand::rng();
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let len = words.len().min(40);
-    let start = if words.len() > 40 {
-        rng.random_range(0..=words.len() - 40)
-    } else {
-        0
-    };
-    let passage = words[start..start + len].join(" ");
-    let mut candidates: Vec<usize> = (0..len)
-        .filter(|&i| {
-            let w = strip_punct(words[start + i]).0;
-            w.chars().count() >= 5 && swap_letters(w, &mut rand::rng()) != w
-        })
-        .collect();
-    candidates.shuffle(&mut rng);
-    let mut chosen: Vec<usize> = vec![];
-    for i in candidates {
-        if chosen.iter().all(|&j| (i as i64 - j as i64).abs() >= 4) {
-            chosen.push(i);
-        }
-        if chosen.len() == 3 {
-            break;
-        }
+/// Une reformulation est valable si elle est non vide, différente et de longueur proche.
+pub fn valid_reformulation(original: &str, new: &str) -> bool {
+    let (n_old, n_new) = (
+        original.split_whitespace().count(),
+        new.split_whitespace().count(),
+    );
+    n_new > 0 && !same_sentence(original, new) && 2 * n_new >= n_old && 2 * n_new <= 3 * n_old
+}
+
+const SYNONYMS: [(&str, &str); 30] = [
+    ("souvent", "fréquemment"),
+    ("beaucoup", "énormément"),
+    ("travail", "labeur"),
+    ("important", "essentiel"),
+    ("grand", "immense"),
+    ("petit", "minime"),
+    ("aussi", "également"),
+    ("pourtant", "cependant"),
+    ("donc", "ainsi"),
+    ("mais", "toutefois"),
+    ("facile", "simple"),
+    ("difficile", "compliqué"),
+    ("montre", "illustre"),
+    ("permet", "autorise"),
+    ("personnes", "individus"),
+    ("gens", "personnes"),
+    ("problème", "difficulté"),
+    ("idée", "notion"),
+    ("avis", "opinion"),
+    ("penser", "croire"),
+    ("vie", "existence"),
+    ("monde", "société"),
+    ("utile", "profitable"),
+    ("rapidement", "vite"),
+    ("seulement", "uniquement"),
+    ("toujours", "constamment"),
+    ("peut", "pourrait"),
+    ("bien", "correctement"),
+    ("exemple", "illustration"),
+    ("enfin", "pour finir"),
+];
+
+/// Remplace un mot par son synonyme (dans les deux sens), en gardant majuscule et ponctuation.
+fn swap_word(token: &str) -> Option<String> {
+    let core = token.trim_matches(|c: char| !c.is_alphanumeric());
+    if core.is_empty() {
+        return None;
     }
-    let corruptions = chosen
-        .into_iter()
-        .map(|i| {
-            let word = strip_punct(words[start + i]).0.to_string();
-            let wrong = swap_letters(&word, &mut rng);
-            let mut options = vec![word.clone(), wrong.clone(), swap_letters(&word, &mut rng)];
-            options.dedup();
-            options.shuffle(&mut rng);
-            Corruption {
-                word,
-                wrong,
-                options,
-                rule: "Vérifie l'orthographe de ce mot.".into(),
-            }
-        })
-        .collect();
-    HuntPlan {
-        passage,
-        corruptions,
+    let lower = core.to_lowercase();
+    let repl = SYNONYMS.iter().find_map(|(a, b)| {
+        if *a == lower {
+            Some(*b)
+        } else if *b == lower {
+            Some(*a)
+        } else {
+            None
+        }
+    })?;
+    let mut chars = core.chars();
+    let upper = chars.next().is_some_and(|c| c.is_uppercase());
+    let repl = if upper { capitalize(repl) } else { repl.to_string() };
+    Some(token.replacen(core, &repl, 1))
+}
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
+}
+
+fn lowercase_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_lowercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
+}
+
+/// Inverse deux propositions autour de la première virgule (si chacune a au moins 2 mots).
+fn swap_clauses(s: &str) -> Option<String> {
+    let (a, b) = s.split_once(',')?;
+    let (a, b) = (a.trim(), b.trim());
+    if a.split_whitespace().count() < 2 || b.split_whitespace().count() < 2 {
+        return None;
     }
+    Some(format!("{}, {}", capitalize(b), lowercase_first(a)))
+}
+
+/// Reformulation locale : propositions inversées et synonymes. Peut renvoyer la phrase inchangée.
+pub fn local_reformulation(s: &str) -> String {
+    let base = swap_clauses(s).unwrap_or_else(|| s.to_string());
+    base.split(' ')
+        .map(|t| swap_word(t).unwrap_or_else(|| t.to_string()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Mots de plus de 3 lettres, en minuscules, pour comparer une réponse à la copie.
@@ -409,6 +471,37 @@ mod tests {
             sentences("Trop court. Encore. un deux trois quatre cinq"),
             vec!["un deux trois quatre cinq"]
         );
+    }
+
+    #[test]
+    fn reformulation_validation() {
+        let o = "Le travail rend les gens plus libres chaque jour";
+        assert!(valid_reformulation(o, "Le labeur rend les individus plus libres chaque jour"));
+        assert!(!valid_reformulation(o, ""));
+        assert!(!valid_reformulation(o, "  le TRAVAIL rend les gens plus libres, chaque jour ! "));
+        assert!(!valid_reformulation(o, "Le travail libère"));
+        assert!(!valid_reformulation(o, &"mot ".repeat(20)));
+    }
+
+    #[test]
+    fn local_reformulation_changes_or_keeps() {
+        let o = "Le travail est souvent difficile, mais il rend fier";
+        let r = local_reformulation(o);
+        assert!(!same_sentence(o, &r));
+        assert!(r.starts_with("Toutefois il rend fier"));
+        assert!(r.contains("fréquemment") && r.contains("labeur"));
+        let plain = "Nous allons au cinéma avec nos amis";
+        assert!(same_sentence(plain, &local_reformulation(plain)));
+    }
+
+    #[tokio::test]
+    async fn reformulate_without_key_uses_local_fallback() {
+        let ai = Ai::from_env();
+        if ai.enabled() {
+            return;
+        }
+        let out = ai.reformulate(&["Il travaille souvent le soir après les cours".into()]).await;
+        assert!(out[0].contains("fréquemment"));
     }
 
     #[test]

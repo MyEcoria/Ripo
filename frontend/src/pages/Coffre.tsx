@@ -39,7 +39,7 @@ export default function Coffre() {
           <div style={{ fontWeight: 700, fontSize: 20 }}>Niveau {r.user.level}</div>
           <div className="card" style={{ alignSelf: "stretch", textAlign: "left", gap: 10, fontSize: 15 }}>
             <div className="row between"><span>Duel : 2 manches</span><b>+ {r.duel_xp} XP</b></div>
-            <div className="row between"><span>Chasse : 3 erreurs</span><b>+ {r.hunt_xp} XP</b></div>
+            <div className="row between"><span>Qui a écrit ça ?</span><b>+ {r.hunt_xp} XP</b></div>
             <div className="row between"><span>Bonus sans faute</span><b>+ {r.bonus} XP</b></div>
           </div>
           {r.user.badges.length > 0 && (

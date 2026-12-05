@@ -3,7 +3,7 @@
 Application anti-IA pour les devoirs maison. Le professeur donne un devoir, l'élève photographie sa copie page par page, le texte est extrait, puis l'élève doit prouver qu'il l'a écrite en jouant à deux jeux chronométrés :
 
 - **Le duel** : deux manches (un défi, puis une contre-attaque) avec des questions sur sa propre copie, à l'écrit ou à l'oral.
-- **La chasse à l'erreur** : un extrait de sa copie contient 3 fautes glissées par le serveur. Il doit les trouver sans perdre ses 3 cœurs.
+- **Qui a écrit ça ?** : le serveur tire jusqu'à 6 phrases de la copie, dont la moitié est reformulée par Claude (même forme, autres mots, un détail changé). L'élève a 10 secondes par phrase pour dire si c'est la sienne ; 15 XP par bonne réponse, +10 XP s'il a tout bon. Une seule partie par copie.
 
 Le professeur voit, par devoir, qui a rendu sa copie, qui a joué, où la classe bloque, et un indice de confiance par élève (un signal, pas une preuve de triche).
 
@@ -43,19 +43,19 @@ Comptes de démonstration, créés au premier démarrage seulement si `SEED_DEMO
 
 | Variable | Rôle | Défaut |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | Active la lecture des photos (OCR), des questions du duel et des fautes de la chasse générées par Claude | absente |
+| `ANTHROPIC_API_KEY` | Active la lecture des photos (OCR), des questions du duel et des reformulations de « Qui a écrit ça ? » générées par Claude | absente |
 | `ANTHROPIC_MODEL` | Modèle par défaut | `claude-sonnet-5-5` |
-| `ANTHROPIC_MODEL_OCR`, `_DUEL`, `_HUNT` | Modèle de la lecture des photos, du duel, de la chasse (sinon `ANTHROPIC_MODEL`) | `ANTHROPIC_MODEL` |
+| `ANTHROPIC_MODEL_OCR`, `_DUEL`, `_HUNT` | Modèle de la lecture des photos, du duel, de « Qui a écrit ça ? » (sinon `ANTHROPIC_MODEL`) | `ANTHROPIC_MODEL` |
 | `PORT` | Port de l'API | `8080` |
 | `RIPO_DATA` | Fichier de sauvegarde | `data.json` |
 
-Sans clé API : la lecture des photos est indisponible (l'élève peut saisir le texte à la main), et le duel et la chasse utilisent des questions et des fautes générées localement à partir de la copie.
+Sans clé API : la lecture des photos est indisponible (l'élève peut saisir le texte à la main), et le duel et « Qui a écrit ça ? » utilisent des questions et des imitations (synonymes, propositions inversées) générées localement à partir de la copie.
 
 ## Ce que le serveur garantit
 
 - Les questions du duel n'arrivent qu'au départ de la manche, et le chrono est mesuré côté serveur.
-- La chasse est construite côté serveur : le client ne reçoit jamais la liste des mots fautifs, seulement les mots affichés.
-- Le score de confiance combine longueur de la réplique, reprise du vocabulaire de la copie, rapidité et résultat à la chasse. C'est une heuristique simple, à affiner.
+- « Qui a écrit ça ? » est piloté côté serveur : le client ne reçoit que la phrase affichée, jamais si elle est reformulée ni la version d'origine avant d'avoir répondu. Le chrono est mesuré par le serveur (10 s + 1,5 s de tolérance, au-delà la réponse compte fausse). Le coffre s'ouvre dès que la partie est terminée, gagnée ou non.
+- Le score de confiance combine longueur de la réplique, reprise du vocabulaire de la copie, rapidité et part de phrases reconnues à « Qui a écrit ça ? ». C'est une heuristique simple, à affiner.
 
 ## Hors périmètre du hackathon
 

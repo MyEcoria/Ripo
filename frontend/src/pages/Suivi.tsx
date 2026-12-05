@@ -32,18 +32,14 @@ export default function Suivi() {
       <div className="stats">
         <div className="stat"><b>{s.copies} / {s.students}</b>copies reçues</div>
         <div className="stat"><b>{s.duels_done}</b>défis terminés</div>
-        <div className="stat"><b>{s.hunts_done}</b>chasses terminées</div>
+        <div className="stat"><b>{s.hunts_done}</b>parties « Qui a écrit ça ? » terminées</div>
         <div className="stat"><b>{s.avg_confidence === null ? "—" : s.avg_confidence + " %"}</b>confiance moyenne ({s.evaluated} élève{s.evaluated > 1 ? "s" : ""} évalué{s.evaluated > 1 ? "s" : ""})</div>
-      </div>
-      <div className="card violet" style={{ padding: 22, boxShadow: "none" }}>
-        <div style={{ fontFamily: "Bricolage Grotesque", fontWeight: 700, fontSize: 22 }}>Là où la classe bloque</div>
-        {d.blocks.length ? d.blocks.map((b: string) => <div key={b} style={{ fontSize: 16, lineHeight: 1.45 }}>{b}</div>) : <div>Pas encore assez d’erreurs pour dégager une tendance.</div>}
       </div>
       <div className="card" style={{ overflowX: "auto", borderRadius: 22, padding: "8px 20px" }}>
         <table>
           <thead>
             <tr>
-              <th>Élève</th><th>Copie</th><th>Répliques</th><th>Erreurs trouvées</th>
+              <th>Élève</th><th>Copie</th><th>Répliques</th><th>Phrases reconnues</th>
               <th>Confiance<div style={{ fontSize: 12, fontWeight: 400 }}>probabilité de connaître le devoir</div></th>
               <th>À regarder</th>
             </tr>
@@ -51,7 +47,7 @@ export default function Suivi() {
           <tbody>
             {d.students.map((e: any) => (
               <tr key={e.email}>
-                <td style={{ fontWeight: 700 }}>{e.name}</td><td>{e.copy}</td><td>{e.replies}</td><td>{e.errors}</td>
+                <td style={{ fontWeight: 700 }}>{e.name}</td><td>{e.copy}</td><td>{e.replies}</td><td>{e.recognized}</td>
                 <td>
                   <div className="col" style={{ gap: 6, minWidth: 150 }}>
                     <div className="row" style={{ alignItems: "baseline" }}>
@@ -68,7 +64,7 @@ export default function Suivi() {
         </table>
       </div>
       <div className="muted" style={{ maxWidth: 900 }}>
-        Confiance : probabilité estimée que l'élève connaisse son devoir, d'après ses répliques, les erreurs trouvées et son temps de réponse. Elle reste vide tant que l'élève n'a pas assez joué.
+        Confiance : probabilité estimée que l'élève connaisse son devoir, d'après ses répliques, les phrases reconnues et son temps de réponse. Elle reste vide tant que l'élève n'a pas assez joué.
       </div>
       <div className="muted">Les signaux aident à choisir avec qui discuter ; ils ne prouvent pas une triche.</div>
     </div>
