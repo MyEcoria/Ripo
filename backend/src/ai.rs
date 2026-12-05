@@ -68,6 +68,15 @@ fn response_text(v: &Value) -> String {
         .unwrap_or_default()
 }
 
+/// Retire la mise en forme Markdown que le modèle ajoute parfois (gras, titres),
+/// pour que la copie affichée dans les jeux ne contienne pas d'astérisques.
+fn plain_text(text: &str) -> String {
+    text.lines()
+        .map(|l| l.trim_start_matches('#').trim_start().replace("**", "").replace("__", ""))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 impl Ai {
     pub fn from_env() -> Ai {
         Ai {
@@ -137,7 +146,7 @@ impl Ai {
             .ok_or("Format d'image invalide")?;
         let content = json!([
             { "type": "image", "source": { "type": "base64", "media_type": media, "data": data } },
-            { "type": "text", "text": "Transcris fidèlement le texte de cette page de copie, sans corriger les fautes, sans commentaire. Si la page est vide, réponds par une chaîne vide." }
+            { "type": "text", "text": "Transcris fidèlement le texte de cette page de copie, sans corriger les fautes, sans commentaire, en texte brut sans mise en forme (pas de Markdown). Si la page est vide, réponds par une chaîne vide." }
         ]);
         self.ask(
             &self.model_ocr,
@@ -146,6 +155,7 @@ impl Ai {
             2000,
         )
         .await
+        .map(|t| plain_text(&t))
     }
 
     /// Deux questions : le défi, puis la contre-attaque.
@@ -360,6 +370,15 @@ pub fn score_answer(answer: &str, copy: &str, secs: u32, limit: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_text_strips_markdown() {
+        assert_eq!(
+            plain_text("**Le travail rend-il libre ?**\n## I. Contrainte\nOn associe __souvent__ le travail"),
+            "Le travail rend-il libre ?\nI. Contrainte\nOn associe souvent le travail"
+        );
+        assert_eq!(plain_text("Texte sans mise en forme : 3 * 4"), "Texte sans mise en forme : 3 * 4");
+    }
 
     #[test]
     fn response_text_skips_thinking_blocks() {
