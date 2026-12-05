@@ -133,12 +133,13 @@ export function Loading() {
   );
 }
 
-export function TeacherBar({ name, current }: { name: string; current?: "devoir" | "classe" | "profil" }) {
+export function TeacherBar({ name, current }: { name: string; current?: "devoir" | "classe" | "profil" | "accueil" }) {
   return (
     <div className="topbar">
       <div className="logo">Défi puis réplique · Espace professeur</div>
       <div className="row wrap">
-        <Link to="/prof" className={`nav ${current === "profil" ? "on" : ""}`}>{name}</Link>
+        <Link to="/prof" className={`nav ${current === "accueil" ? "on" : ""}`}>Accueil</Link>
+        <Link to="/prof/profil" className={`nav ${current === "profil" ? "on" : ""}`}>{name}</Link>
         <Link to="/prof/classe" className={`nav ${current === "classe" ? "on" : ""}`}>Créer une classe</Link>
         <Link to="/prof/devoir" className={`nav ${current === "devoir" ? "on" : ""}`}>Nouveau devoir</Link>
       </div>
