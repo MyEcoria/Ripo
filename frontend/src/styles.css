@@ -80,6 +80,8 @@ button, input, select, textarea { font-family: inherit; color: var(--ink); }
 /* La vidéo remplit le cadre sans imposer sa hauteur (sinon une caméra portrait fait défiler la page). */
 .paper .cam { position: absolute; top: 14px; left: 14px; width: calc(100% - 28px); height: calc(100% - 28px); object-fit: cover; border-radius: 6px; background: #000; display: block; }
 .paper .cam[hidden] { display: none; }
+/* Photo prise : même place et même cadrage que l'aperçu de la caméra. */
+.paper .cam.shot { object-fit: contain; background: #fff; }
 .paper > .cam-msg { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 18px; color: #fff; font-weight: 700; background: none; }
 .thumbs { display: flex; gap: 8px; overflow-x: auto; min-height: 60px; align-items: center; }
 .thumb { flex: none; width: 46px; height: 58px; border-radius: 8px; border: 3px solid #fff; background: #fff; font-weight: 700; font-size: 17px; cursor: pointer; }

@@ -4,14 +4,29 @@ export type CamStatus = "starting" | "live" | "off";
 
 const MAX_SIDE = 1600;
 
-/** Dessine une image ou une vidéo réduite (1600 px max) et la rend en JPEG. */
-export function toJpeg(src: CanvasImageSource, width: number, height: number): string {
+/** Dessine la zone (sx, sy, width, height) d'une image ou d'une vidéo, réduite à 1600 px max, en JPEG. */
+export function toJpeg(src: CanvasImageSource, width: number, height: number, sx = 0, sy = 0): string {
   const k = Math.min(1, MAX_SIDE / Math.max(width, height));
   const c = document.createElement("canvas");
   c.width = Math.round(width * k);
   c.height = Math.round(height * k);
-  c.getContext("2d")!.drawImage(src, 0, 0, c.width, c.height);
+  c.getContext("2d")!.drawImage(src, sx, sy, width, height, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.85);
+}
+
+/**
+ * Zone de la vidéo réellement visible à l'écran : l'aperçu est recadré au centre
+ * (object-fit: cover), la photo garde donc exactement ce que l'élève voyait.
+ */
+function visibleArea(v: HTMLVideoElement) {
+  const vw = v.videoWidth, vh = v.videoHeight;
+  const box = v.clientWidth / v.clientHeight || vw / vh;
+  if (vw / vh > box) {
+    const w = vh * box;
+    return { sx: (vw - w) / 2, sy: 0, w, h: vh };
+  }
+  const h = vw / box;
+  return { sx: 0, sy: (vh - h) / 2, w: vw, h };
 }
 
 /** Coupe la caméra (le voyant s'éteint). */
@@ -56,7 +71,8 @@ export function useCamera(on: boolean) {
   const capture = (): string | null => {
     const v = video.current;
     if (status !== "live" || !v || !v.videoWidth) return null;
-    return toJpeg(v, v.videoWidth, v.videoHeight);
+    const a = visibleArea(v);
+    return toJpeg(v, a.w, a.h, a.sx, a.sy);
   };
 
   return { video, status, capture };

@@ -119,9 +119,10 @@ export default function Photos() {
         {showCam && !live && (
           <div className="cam-msg">{cam.status === "starting" ? "Ouverture de la caméra…" : "Caméra indisponible : autorise-la dans ton navigateur, ou choisis une photo avec le bouton."}</div>
         )}
-        {!showCam && (
+        {!showCam && current?.image && <img className="cam shot" src={current.image} alt={`Page ${(view as number) + 1}`} />}
+        {!showCam && !current?.image && (
           <div>
-            {current?.image ? <img src={current.image} alt={`Page ${(view as number) + 1}`} /> : current?.text !== undefined ? (
+            {current?.text !== undefined ? (
               <textarea aria-label={`Texte de la page ${(view as number) + 1}`} value={current.text} onChange={(e) => setPages(pages.map((p, i) => (i === view ? { text: e.target.value } : p)))} placeholder="Recopie ici le texte de ta page." style={{ width: "100%", height: "100%", minHeight: 220, border: "none", background: "transparent", font: "inherit", color: "inherit", lineHeight: "30px" }} />
             ) : (
               <div style={{ fontWeight: 700, background: "none" }}>Les pages que tu photographies apparaissent ici.</div>
