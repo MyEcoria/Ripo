@@ -75,6 +75,12 @@ pub struct DuelAnswer {
     pub secs: u32,
     pub score: f32,
     pub late: bool,
+    /// Note de l'IA (0 à 100) : la réponse montre-t-elle que l'élève connaît sa copie ?
+    #[serde(default)]
+    pub ai_score: Option<u32>,
+    /// Avis de l'IA pour le professeur.
+    #[serde(default)]
+    pub verdict: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

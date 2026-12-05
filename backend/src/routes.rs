@@ -627,6 +627,47 @@ struct AnswerBody {
     answer: String,
 }
 
+/// Ce qu'il faut pour noter une réplique, lu sous le verrou puis relâché avant l'appel à l'IA.
+struct PendingAnswer {
+    copy: String,
+    question: String,
+    round: usize,
+    secs: u32,
+    late: bool,
+}
+
+/// Vérifie que la manche est ouverte et fige le temps de réponse (mesuré à l'arrivée de la réplique).
+fn pending_answer(db: &Db, id: &str, uid: &str) -> Result<PendingAnswer, ApiError> {
+    let copy = db
+        .submission(id, uid)
+        .map(|s| s.text.clone())
+        .ok_or_else(|| ApiError::conflict("Envoie d'abord ta copie."))?;
+    let d = db.duel(id, uid).ok_or_else(|| ApiError::conflict("Lance d'abord le duel."))?;
+    let started = d
+        .round_started
+        .ok_or_else(|| ApiError::conflict("Lance d'abord la manche."))?;
+    let round = d.answers.len();
+    if round >= 2 {
+        return Err(ApiError::conflict("Duel déjà terminé."));
+    }
+    let secs = now().saturating_sub(started) as u32;
+    Ok(PendingAnswer {
+        copy,
+        question: d.questions.get(round).cloned().unwrap_or_default(),
+        round,
+        secs,
+        late: secs > DUEL_SECONDS + 3,
+    })
+}
+
+/// Note finale d'une réplique : l'avis de l'IA pèse 85 %, la rapidité 15 % ; sans IA, la note locale.
+fn answer_score(verdict: Option<&(u32, String)>, answer: &str, p: &PendingAnswer) -> f32 {
+    match verdict {
+        Some((s, _)) => 0.85 * (*s as f32 / 100.0) + if p.late { 0.0 } else { 0.15 },
+        None => score_answer(answer, &p.copy, p.secs, DUEL_SECONDS),
+    }
+}
+
 async fn duel_answer(
     State(st): State<AppState>,
     auth: Auth,
@@ -639,30 +680,27 @@ async fn duel_answer(
         return Err(ApiError::bad("Écris ta réplique avant d'envoyer."));
     }
     check_len(&answer, MAX_ANSWER, "Réplique")?;
+    let p = pending_answer(&st.db.lock().unwrap(), &id, &u.id)?;
+    let verdict = st.ai.judge_answer(&p.copy, &p.question, p.round, &answer).await;
+    let score = answer_score(verdict.as_ref(), &answer, &p);
+
     let mut db = st.db.lock().unwrap();
-    let copy = db
-        .submission(&id, &u.id)
-        .map(|s| s.text.clone())
-        .ok_or_else(|| ApiError::conflict("Envoie d'abord ta copie."))?;
     let d = db
         .duels
         .iter_mut()
         .find(|d| d.assignment_id == id && d.student_id == u.id)
         .ok_or_else(|| ApiError::conflict("Lance d'abord le duel."))?;
-    let started = d
-        .round_started
-        .ok_or_else(|| ApiError::conflict("Lance d'abord la manche."))?;
-    if d.answers.len() >= 2 {
-        return Err(ApiError::conflict("Duel déjà terminé."));
+    // Une autre réplique a été enregistrée pendant la correction : on ne compte pas deux fois la manche.
+    if d.answers.len() != p.round || d.round_started.is_none() {
+        return Err(ApiError::conflict("Réplique déjà envoyée pour cette manche."));
     }
-    let secs = now().saturating_sub(started) as u32;
-    let late = secs > DUEL_SECONDS + 3;
-    let score = score_answer(&answer, &copy, secs, DUEL_SECONDS);
     d.answers.push(DuelAnswer {
         text: answer,
-        secs,
+        secs: p.secs,
         score,
-        late,
+        late: p.late,
+        ai_score: verdict.as_ref().map(|v| v.0),
+        verdict: verdict.map(|v| v.1),
     });
     d.round_started = None;
     d.xp += DUEL_ROUND_XP;
@@ -674,7 +712,7 @@ async fn duel_answer(
     }
     save(&st, &db);
     Ok(Json(
-        json!({ "done": done, "gained": DUEL_ROUND_XP, "xp": total, "late": late }),
+        json!({ "done": done, "gained": DUEL_ROUND_XP, "xp": total, "late": p.late }),
     ))
 }
 
@@ -712,6 +750,22 @@ fn confidence(duel: Option<&Duel>, hunt: Option<&Hunt>) -> Option<u32> {
         None => duel_score,
     };
     Some((score.clamp(0.0, 1.0) * 100.0).round() as u32)
+}
+
+/// Sous cette note de l'IA, la réplique ne montre pas que l'élève connaît sa copie.
+const WEAK_ANSWER: u32 = 40;
+
+/// Pour le professeur : chaque question, la réplique et l'avis de l'IA.
+fn duel_detail(d: &Duel) -> Vec<Value> {
+    d.answers
+        .iter()
+        .enumerate()
+        .map(|(i, a)| json!({
+            "question": d.questions.get(i).cloned().unwrap_or_default(),
+            "answer": a.text, "secs": a.secs, "late": a.late,
+            "score": a.ai_score, "verdict": a.verdict,
+        }))
+        .collect()
 }
 
 async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
@@ -762,6 +816,11 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
         } else if duel.is_none() && hunt.is_none() {
             "Jeux pas encore joués"
         } else if duel
+            .map(|d| d.answers.iter().any(|x| x.ai_score.is_some_and(|s| s < WEAK_ANSWER)))
+            .unwrap_or(false)
+        {
+            "Réplique sans lien avec la copie"
+        } else if duel
             .map(|d| {
                 d.answers
                     .iter()
@@ -786,6 +845,7 @@ async fn tracking(State(st): State<AppState>, auth: Auth, Path(id): Path<String>
             "replies": duel.map(|d| format!("{} / 2", d.answers.len())).unwrap_or_else(|| "—".into()),
             "recognized": hunt.filter(|h| h.finished).map(|h| format!("{} / {}", crate::hunt::score(h), h.rounds.len())).unwrap_or_else(|| "—".into()),
             "confidence": conf, "note": note,
+            "duel": duel.map(duel_detail).unwrap_or_default(),
         }));
     }
     let avg = if confs.is_empty() {
@@ -909,6 +969,47 @@ mod tests {
             b.subject = sub.into();
             assert_eq!(err_msg(&b), "Écrivez la matière que vous enseignez.");
         }
+    }
+
+    fn pending(late: bool) -> PendingAnswer {
+        PendingAnswer { copy: "Le travail rend libre selon Zola.".into(), question: "Q".into(), round: 0, secs: 30, late }
+    }
+
+    #[test]
+    fn answer_score_uses_ai_verdict_and_speed() {
+        let v = (80, "Retrouve Zola.".to_string());
+        assert!((answer_score(Some(&v), "x", &pending(false)) - 0.83).abs() < 1e-4);
+        assert!((answer_score(Some(&v), "x", &pending(true)) - 0.68).abs() < 1e-4);
+        let weak = (10, "Réponse générale.".to_string());
+        assert!(answer_score(Some(&weak), "une réponse très longue et générale", &pending(false)) < 0.25);
+    }
+
+    #[test]
+    fn answer_score_falls_back_to_local_score() {
+        let local = answer_score(None, "Zola travail libre", &pending(false));
+        assert!((local - score_answer("Zola travail libre", "Le travail rend libre selon Zola.", 30, DUEL_SECONDS)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn duel_detail_pairs_questions_answers_and_verdicts() {
+        let d = Duel {
+            assignment_id: "a".into(), student_id: "s".into(),
+            questions: vec!["Q1".into(), "Q2".into()],
+            answers: vec![DuelAnswer { text: "R1".into(), secs: 20, score: 0.8, late: false, ai_score: Some(85), verdict: Some("Bien".into()) }],
+            round_started: None, xp: 50,
+        };
+        let v = duel_detail(&d);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0]["question"], "Q1");
+        assert_eq!(v[0]["score"], 85);
+        assert_eq!(v[0]["verdict"], "Bien");
+    }
+
+    #[test]
+    fn legacy_duel_answer_loads_without_verdict() {
+        let a: DuelAnswer = serde_json::from_str(r#"{"text":"R","secs":10,"score":0.5,"late":false}"#).unwrap();
+        assert_eq!(a.ai_score, None);
+        assert_eq!(a.verdict, None);
     }
 
     #[test]

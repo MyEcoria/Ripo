@@ -297,3 +297,8 @@ img, svg, video, canvas { max-width: 100%; }
   .phone.fit { height: 100vh; height: 100dvh; }
   .phone.fit .paper > div { min-height: 0; }
 }
+
+/* Suivi : détail du duel d'un élève */
+.duel-round { border-left: 4px solid var(--lav); padding-left: 14px; display: flex; flex-direction: column; gap: 6px; }
+.duel-round blockquote { margin: 0; padding: 10px 14px; background: var(--bg); border-radius: 12px; font-style: italic; }
+.verdict { flex: none; padding: 3px 10px; border-radius: 99px; border: 2px solid var(--ink); font-weight: 700; font-size: 14px; }

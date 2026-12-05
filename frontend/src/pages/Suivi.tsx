@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type Assignment } from "../api";
 import { Loading, TeacherBar } from "../ui";
@@ -6,11 +6,37 @@ import { Loading, TeacherBar } from "../ui";
 const niveau = (c: number | null) => (c === null ? "Pas assez de données" : c >= 75 ? "Élevée" : c >= 50 ? "Moyenne" : "Faible");
 const couleur = (c: number | null) => (c === null ? "#E4DEFF" : c >= 75 ? "#5B3DF5" : c >= 50 ? "#FFB02E" : "#FF9DBB");
 
+interface DuelRound { question: string; answer: string; secs: number; late: boolean; score: number | null; verdict: string | null }
+
+/** Détail du duel d'un élève : question, réplique et avis de l'IA sur le lien avec sa copie. */
+function DuelDetail({ rounds }: { rounds: DuelRound[] }) {
+  return (
+    <div className="col" style={{ gap: 12, padding: "4px 0 8px" }}>
+      {rounds.map((r, i) => (
+        <div key={i} className="duel-round">
+          <div className="small">{i === 0 ? "Le défi" : "La contre-attaque"} · {r.secs} s{r.late ? " (hors temps)" : ""}</div>
+          <div style={{ fontWeight: 700 }}>{r.question}</div>
+          <blockquote>{r.answer}</blockquote>
+          {r.score === null ? (
+            <div className="muted">Pas d'avis de l'IA pour cette réplique (note calculée sans IA).</div>
+          ) : (
+            <div className="row" style={{ alignItems: "flex-start", gap: 10 }}>
+              <span className="verdict" style={{ background: r.score >= 75 ? "#CFE0FF" : r.score >= 50 ? "#FFD23F" : "#FF9DBB" }}>{r.score} / 100</span>
+              <span className="muted">{r.verdict}</span>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Suivi() {
   const { id } = useParams();
   const [d, setD] = useState<any>(null);
   const [devoirs, setDevoirs] = useState<Assignment[]>([]);
   const [error, setError] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     api(`/assignments/${id}/tracking`).then(setD).catch((e) => setError(e.message));
@@ -46,7 +72,8 @@ export default function Suivi() {
           </thead>
           <tbody>
             {d.students.map((e: any) => (
-              <tr key={e.email}>
+              <Fragment key={e.email}>
+              <tr>
                 <td style={{ fontWeight: 700 }}>{e.name}</td><td>{e.copy}</td><td>{e.replies}</td><td>{e.recognized}</td>
                 <td>
                   <div className="col" style={{ gap: 6, minWidth: 150 }}>
@@ -57,14 +84,25 @@ export default function Suivi() {
                     <div className="bar" style={{ height: 8 }}><span style={{ width: `${e.confidence ?? 0}%`, background: couleur(e.confidence) }} /></div>
                   </div>
                 </td>
-                <td>{e.note}</td>
+                <td>
+                  {e.note}
+                  {e.duel?.length > 0 && (
+                    <button className="link" style={{ display: "block", padding: 0 }} aria-expanded={open === e.email} onClick={() => setOpen(open === e.email ? null : e.email)}>
+                      {open === e.email ? "Masquer le duel" : "Voir le duel"}
+                    </button>
+                  )}
+                </td>
               </tr>
+              {open === e.email && (
+                <tr><td colSpan={6}><DuelDetail rounds={e.duel} /></td></tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>
       </div>
       <div className="muted" style={{ maxWidth: 900 }}>
-        Confiance : probabilité estimée que l'élève connaisse son devoir, d'après ses répliques, les phrases reconnues et son temps de réponse. Elle reste vide tant que l'élève n'a pas assez joué.
+        Confiance : probabilité estimée que l'élève connaisse son devoir, d'après ses répliques (notées par l'IA selon ce qu'elles retrouvent de la copie), les phrases reconnues et son temps de réponse. Elle reste vide tant que l'élève n'a pas assez joué.
       </div>
       <div className="muted">Les signaux aident à choisir avec qui discuter ; ils ne prouvent pas une triche.</div>
     </div>
