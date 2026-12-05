@@ -12,7 +12,7 @@ export default function Recompenses() {
   useEffect(() => { refresh(); }, []);
   if (!user) return <Loading />;
   return (
-    <Phone>
+    <Phone page="stage wide">
       <div className="row"><Back to="/eleve" /><h1 style={{ fontSize: 28 }}>Mes récompenses</h1></div>
       <div className="row" style={{ gap: 14 }}>
         <Ripo size={76} />
@@ -23,6 +23,7 @@ export default function Recompenses() {
         <span className="bar"><span style={{ width: `${(user.xp_in_level / user.xp_per_level) * 100}%` }} /></span>
       </div>
       <h2 style={{ fontSize: 22 }}>Badges</h2>
+      <div className="cards">
       {CATALOGUE.map((b) => {
         const has = user.badges.includes(b.nom);
         return (
@@ -33,6 +34,7 @@ export default function Recompenses() {
           </div>
         );
       })}
+      </div>
     </Phone>
   );
 }

@@ -13,7 +13,7 @@ export default function Coffre() {
 
   if (!r.ready) {
     return (
-      <Phone>
+      <Phone page="stage">
         <Back to={`/eleve/devoir/${id}/jeux`} />
         <h1 style={{ fontSize: 30 }}>Ton coffre est encore fermé</h1>
         <p className="muted">Termine les deux jeux pour l’ouvrir.</p>
@@ -23,7 +23,7 @@ export default function Coffre() {
   }
 
   return (
-    <Phone tone="violet">
+    <Phone tone="violet" page="stage">
       {!open ? (
         <div className="col center grow" style={{ justifyContent: "center", gap: 22 }}>
           <h1 style={{ fontSize: 34, fontWeight: 800 }}>Ton coffre est prêt !</h1>

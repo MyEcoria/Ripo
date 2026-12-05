@@ -24,18 +24,22 @@ export default function Jeux() {
   const allDone = (!a.duel || st.duel_rounds_done >= 2) && (!a.hunt || st.hunt_won);
 
   return (
-    <Phone>
-      <div className="row">
+    <Phone page="duo">
+      <div className="row pg-head">
         <Back to="/eleve" />
         <h1 style={{ fontSize: 28 }}>Salle de jeux</h1>
         <span style={{ marginLeft: "auto" }}><Ripo mood="angry" size={64} /></span>
       </div>
+      <aside className="pg-side">
       <div className="card" style={{ borderRadius: 18, padding: "12px 16px" }}>
         <div className="small">Ton devoir · {a.kind} · {formatDate(a.due)}</div>
         <div style={{ fontWeight: 700, fontSize: 17, lineHeight: 1.25 }}>{a.title}</div>
         <div className="muted">Choisis ton jeu et joue quand tu veux, dans l’ordre que tu veux.</div>
       </div>
       <XpCard level={user.level} inLevel={user.xp_in_level} per={user.xp_per_level} />
+      </aside>
+      <section className="pg-main">
+      <div className="cards">
       {a.duel && (
         <div className="card violet">
           <h2 style={{ fontSize: 22, fontWeight: 800 }}>Le duel : défi puis réplique</h2>
@@ -52,9 +56,11 @@ export default function Jeux() {
           <Link className="btn" to={`/eleve/devoir/${id}/chasse`}>{st.hunt_won ? "Chasse réussie" : "Partir en chasse"}</Link>
         </div>
       )}
-      <Link to={`/eleve/devoir/${id}/coffre`} className="btn yellow" style={{ marginTop: "auto", opacity: allDone ? 1 : 0.7 }}>
+      </div>
+      <Link to={`/eleve/devoir/${id}/coffre`} className="btn yellow pg-bottom" style={{ opacity: allDone ? 1 : 0.7 }}>
         Mon coffre {allDone ? "" : "(après les jeux)"}
       </Link>
+      </section>
     </Phone>
   );
 }

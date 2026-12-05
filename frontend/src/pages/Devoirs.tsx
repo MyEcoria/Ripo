@@ -17,11 +17,12 @@ export default function Devoirs() {
   const [next, ...others] = list;
 
   return (
-    <Phone>
-      <div className="row between">
+    <Phone page="duo">
+      <div className="row between pg-head">
         <div className="logo" style={{ fontSize: 17 }}>Défi puis réplique</div>
         <div className="chip">Série : {user.streak}</div>
       </div>
+      <aside className="pg-side">
       <XpCard level={user.level} inLevel={user.xp_in_level} per={user.xp_per_level} />
       <div className="row" style={{ gap: 14 }}>
         <Ripo size={76} />
@@ -29,6 +30,8 @@ export default function Devoirs() {
           {next ? `Salut ${user.name.split(" ")[0]} ! « ${next.kind} » pour ${formatDate(next.due)}. On s’entraîne ?` : "Aucun devoir pour l’instant. Profites-en !"}
         </div>
       </div>
+      </aside>
+      <section className="pg-main">
       <h1 style={{ fontSize: 30 }}>Mes devoirs</h1>
       {next && (
         <div className="card violet">
@@ -42,13 +45,16 @@ export default function Devoirs() {
           )}
         </div>
       )}
+      <div className="cards">
       {others.map((a) => (
         <Link key={a.id} to={`/eleve/devoir/${a.id}/photos`} className="card">
           <div className="small">{a.kind} · {formatDate(a.due)}</div>
           <div style={{ fontWeight: 700, fontSize: 16 }}>{a.title}</div>
         </Link>
       ))}
-      <button className="link" onClick={logout} style={{ marginTop: "auto" }}>Me déconnecter</button>
+      </div>
+      </section>
+      <button className="link pg-logout" onClick={logout}>Me déconnecter</button>
     </Phone>
   );
 }
