@@ -90,7 +90,7 @@ export default function Photos() {
   const current = view === "cam" ? undefined : pages[view];
   const showCam = view === "cam" && !sent;
   return (
-    <Phone tone="dark" page="duo mainfirst">
+    <Phone tone="dark" page="duo mainfirst fit">
       <div className="pg-head col" style={{ gap: 6 }}>
       <div className="row">
         <Back to="/eleve" light />
