@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copie de démo · Le travail rend-il libre ?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  /* Copie double à grands carreaux (Seyès), écrite à l'encre bleue. Une page à la fois, à photographier. */
+  :root { --line: 36px; --ink: #1f3a9a; --margin: 104px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #3b3a36; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px; font-family: system-ui, sans-serif; }
+  nav { display: flex; gap: 8px; }
+  nav button { font: 600 15px system-ui, sans-serif; padding: 8px 16px; border-radius: 99px; border: 2px solid #fff; background: none; color: #fff; cursor: pointer; }
+  nav button[aria-pressed="true"] { background: #fff; color: #222; }
+  .sheet {
+    width: 794px; height: 1123px; flex: none;
+    background-color: #fffdf6;
+    background-image:
+      linear-gradient(90deg, transparent calc(var(--margin) - 2px), #e5727a calc(var(--margin) - 2px), #e5727a var(--margin), transparent var(--margin)),
+      repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--line) - 1.5px), #8fa3d8 calc(var(--line) - 1.5px), #8fa3d8 var(--line)),
+      repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--line) / 4 - 1px), #d6def3 calc(var(--line) / 4 - 1px), #d6def3 calc(var(--line) / 4)),
+      repeating-linear-gradient(90deg, transparent 0, transparent calc(var(--line) - 1px), #e4e9f7 calc(var(--line) - 1px), #e4e9f7 var(--line));
+    background-position: 0 0, 0 calc(var(--line) * 2), 0 calc(var(--line) * 2), var(--margin) 0;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+    transform: rotate(-0.6deg);
+    padding: calc(var(--line) * 2.2) 40px 20px calc(var(--margin) + 14px);
+    overflow: hidden;
+    position: relative;
+  }
+  .sheet[hidden] { display: none; }
+  .text { font-family: "Caveat", "Segoe Print", "Comic Sans MS", cursive; font-weight: 500; color: var(--ink); font-size: 27px; line-height: var(--line); }
+  .text p { margin: 0; text-indent: 34px; }
+  .text .t { text-align: center; text-indent: 0; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+  .text .h { text-indent: 0; font-weight: 600; }
+  .text .gap { height: var(--line); }
+  .name { position: absolute; left: 14px; top: 14px; width: calc(var(--margin) - 20px); font-family: "Caveat", cursive; color: var(--ink); font-size: 22px; line-height: 1.1; }
+  .num { position: absolute; right: 26px; bottom: 14px; font-family: "Caveat", cursive; color: var(--ink); font-size: 22px; }
+  @media print { body { background: #fff; padding: 0; } nav { display: none; } .sheet, .sheet[hidden] { display: block; transform: none; box-shadow: none; zoom: 1 !important; page-break-after: always; } }
+</style>
+</head>
+<body>
+<nav aria-label="Pages de la copie">
+  <button type="button" data-page="1" aria-pressed="true">Page 1</button>
+  <button type="button" data-page="2" aria-pressed="false">Page 2</button>
+</nav>
+
+<section class="sheet" data-sheet="1" aria-label="Page 1">
+  <div class="name">Léa<br>2de B</div>
+  <div class="text">
+    <p class="t">Le travail rend-il libre ?</p>
+    <div class="gap"></div>
+    <p>On associe souvent le travail à la contrainte : se lever tôt, obéir à un patron, faire des tâches que l'on n'a pas choisies. Pourtant, c'est aussi par le travail que l'on gagne son indépendance et que l'on transforme le monde. Le travail est-il donc un obstacle à notre liberté, ou au contraire ce qui la rend possible ? Nous verrons d'abord que le travail peut être vécu comme une servitude, puis qu'il peut devenir une source de liberté.</p>
+    <div class="gap"></div>
+    <p class="h">I. Le travail comme contrainte</p>
+    <p>D'abord, le travail est souvent imposé par la nécessité. Il faut gagner sa vie pour se nourrir et se loger, et beaucoup de gens n'ont pas le choix de leur métier. Dans ce cas, on ne travaille pas parce qu'on le veut mais parce qu'on le doit.</p>
+    <p>Ensuite, certaines formes de travail enferment l'individu. Dans les usines du dix-neuvième siècle, comme le montre Zola dans Germinal, les mineurs travaillent jusqu'à l'épuisement pour un salaire qui leur permet à peine de survivre. Le travail répétitif à la chaîne, que Charlie Chaplin caricature dans Les Temps modernes, transforme l'homme en machine.</p>
+  </div>
+  <div class="num">1/2</div>
+</section>
+
+<section class="sheet" data-sheet="2" aria-label="Page 2" hidden>
+  <div class="name">Léa<br>2de B</div>
+  <div class="text">
+    <p class="h">II. Le travail comme libération</p>
+    <p>Cependant, le travail n'est pas seulement une contrainte. Grâce à un salaire, on devient indépendant de ses parents et on peut faire ses propres choix. Pour beaucoup de femmes au vingtième siècle, avoir un métier a été un moyen de conquérir leur autonomie.</p>
+    <p>De plus, le travail permet de se réaliser. Quand un artisan fabrique un meuble ou qu'un élève réussit un exercice difficile, il voit le résultat de ses efforts et prend confiance en lui. Le travail transforme la nature, mais il transforme aussi celui qui travaille : il développe ses talents et le rend plus libre face aux difficultés.</p>
+    <div class="gap"></div>
+    <p class="h">Conclusion</p>
+    <p>Le travail peut donc être une servitude quand il est imposé, répétitif et mal payé. Mais lorsqu'il est choisi et qu'il a du sens, il devient un moyen de gagner son indépendance et de se construire. La question n'est donc pas de savoir s'il faut travailler, mais dans quelles conditions le travail peut rendre libre.</p>
+  </div>
+  <div class="num">2/2</div>
+</section>
+
+<script>
+  // Met la feuille A4 à l'échelle de l'écran, sans changer sa mise en page.
+  function fit() {
+    const k = Math.min((innerWidth - 36) / 794, (innerHeight - 90) / 1123);
+    document.querySelectorAll(".sheet").forEach((s) => { s.style.zoom = k; });
+  }
+  addEventListener("resize", fit);
+  fit();
+  // Affiche une seule page à la fois, pour la photographier en plein écran.
+  document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    document.querySelectorAll(".sheet").forEach((s) => { s.hidden = s.dataset.sheet !== b.dataset.page; });
+  }));
+</script>
+</body>
+</html>
