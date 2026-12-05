@@ -45,14 +45,19 @@ export default function Devoirs() {
           )}
         </div>
       )}
-      <div className="cards">
-      {others.map((a) => (
-        <Link key={a.id} to={`/eleve/devoir/${a.id}/photos`} className="card">
-          <div className="small">{a.kind} · {formatDate(a.due)}</div>
-          <div style={{ fontWeight: 700, fontSize: 16 }}>{a.title}</div>
-        </Link>
+      {[...new Set(others.map((a) => a.class_name))].map((cn) => (
+        <div key={cn} className="col" style={{ gap: 10 }}>
+          <h2>{cn}</h2>
+          <div className="cards">
+            {others.filter((a) => a.class_name === cn).map((a) => (
+              <Link key={a.id} to={`/eleve/devoir/${a.id}/photos`} className="card">
+                <div className="small">{a.kind} · {formatDate(a.due)}</div>
+                <div style={{ fontWeight: 700, fontSize: 16 }}>{a.title}</div>
+              </Link>
+            ))}
+          </div>
+        </div>
       ))}
-      </div>
       </section>
       <button className="link pg-logout" onClick={logout}>Me déconnecter</button>
     </Phone>

@@ -17,18 +17,23 @@ export default function ProfProfil() {
 
   return (
     <div className="desk">
-      <TeacherBar name={user.name} current="profil" />
+      <TeacherBar name={user.name} current="accueil" />
       <h1 style={{ fontSize: 36, fontWeight: 800 }}>Mon espace</h1>
       <div className="split">
         <div className="main col" style={{ gap: 14 }}>
           <h2>Mes devoirs</h2>
           {devoirs.length === 0 && <div className="card">Aucun devoir pour l’instant.</div>}
-          {devoirs.map((d) => (
-            <Link key={d.id} to={`/prof/suivi/${d.id}`} className="card">
-              <div className="small">{d.class_name} · {d.kind} · {formatDate(d.due)}</div>
-              <div style={{ fontWeight: 700, fontSize: 17 }}>{d.title}</div>
-              <div className="small" style={{ fontWeight: 400 }}>Voir où en est la classe →</div>
-            </Link>
+          {[...new Set(devoirs.map((d) => d.class_name))].map((cn) => (
+            <div key={cn} className="col" style={{ gap: 10 }}>
+              <h3 style={{ margin: "8px 0 0" }}>{cn}</h3>
+              {devoirs.filter((d) => d.class_name === cn).map((d) => (
+                <Link key={d.id} to={`/prof/suivi/${d.id}`} className="card">
+                  <div className="small">{d.kind} · {formatDate(d.due)}</div>
+                  <div style={{ fontWeight: 700, fontSize: 17 }}>{d.title}</div>
+                  <div className="small" style={{ fontWeight: 400 }}>Voir où en est la classe →</div>
+                </Link>
+              ))}
+            </div>
           ))}
         </div>
         <div className="side">

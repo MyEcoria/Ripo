@@ -12,6 +12,7 @@ import Chasse from "./pages/Chasse";
 import Coffre from "./pages/Coffre";
 import Recompenses from "./pages/Recompenses";
 import ProfProfil from "./pages/ProfProfil";
+import ProfMonProfil from "./pages/ProfMonProfil";
 import ProfDevoir from "./pages/ProfDevoir";
 import ProfClasse from "./pages/ProfClasse";
 import Suivi from "./pages/Suivi";
@@ -47,6 +48,7 @@ export default function App() {
       <Route path="/eleve/devoir/:id/chasse" element={s(<Chasse />)} />
       <Route path="/eleve/devoir/:id/coffre" element={s(<Coffre />)} />
       <Route path="/prof" element={t(<ProfProfil />)} />
+      <Route path="/prof/profil" element={t(<ProfMonProfil />)} />
       <Route path="/prof/devoir" element={t(<ProfDevoir />)} />
       <Route path="/prof/classe" element={t(<ProfClasse />)} />
       <Route path="/prof/suivi/:id" element={t(<Suivi />)} />

@@ -20,7 +20,7 @@ export default function Suivi() {
 
   return (
     <div className="desk">
-      <TeacherBar name={user!.name} current="profil" />
+      <TeacherBar name={user!.name} current="accueil" />
       <h1 style={{ fontSize: 36, fontWeight: 800 }}>Où en est la classe ?</h1>
       <div className="card" style={{ borderRadius: 14, padding: "12px 18px" }}>
         <div className="small">{d.assignment.class_name} · {d.assignment.kind}</div>
