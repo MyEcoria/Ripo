@@ -40,12 +40,13 @@ fn seed(db: &mut Db) {
 
 #[tokio::main]
 async fn main() {
+    let _ = dotenvy::dotenv(); // charge backend/.env s'il existe
     let path = std::env::var("RIPO_DATA").unwrap_or_else(|_| "data.json".into());
     let mut db = Db::load(&path);
     seed(&mut db);
     db.save(&path);
     let ai = ai::Ai::from_env();
-    println!("IA Claude : {}", if ai.enabled() { "activée" } else { "désactivée (mode repli local)" });
+    println!("IA Claude : {}", if ai.enabled() { format!("activée ({})", ai.describe()) } else { "désactivée (mode repli local)".to_string() });
     let state = AppState { db: Arc::new(Mutex::new(db)), ai: Arc::new(ai), path: Arc::new(path) };
     let app = routes::router(state)
         .layer(CorsLayer::permissive())

@@ -19,7 +19,7 @@ frontend/   React + Vite + TypeScript, d'après la maquette « Défi puis répli
 ```bash
 # 1. Backend (port 8080)
 cd backend
-export ANTHROPIC_API_KEY=sk-ant-...   # optionnel, voir ci-dessous
+cp .env.example .env   # puis renseigner ANTHROPIC_API_KEY et les modèles (optionnel)
 cargo run
 
 # 2. Frontend (port 5173, relaie /api vers le backend)
@@ -35,7 +35,8 @@ Comptes de démonstration (créés au premier démarrage, mot de passe `demo1234
 | Variable | Rôle | Défaut |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | Active la lecture des photos (OCR), des questions du duel et des fautes de la chasse générées par Claude | absente |
-| `ANTHROPIC_MODEL` | Modèle utilisé | `claude-sonnet-5-5` |
+| `ANTHROPIC_MODEL` | Modèle par défaut | `claude-sonnet-5-5` |
+| `ANTHROPIC_MODEL_OCR`, `_DUEL`, `_HUNT` | Modèle de la lecture des photos, du duel, de la chasse (sinon `ANTHROPIC_MODEL`) | `ANTHROPIC_MODEL` |
 | `PORT` | Port de l'API | `8080` |
 | `RIPO_DATA` | Fichier de sauvegarde | `data.json` |
 

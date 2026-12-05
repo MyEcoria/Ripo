@@ -8,7 +8,9 @@ use serde_json::{json, Value};
 
 pub struct Ai {
     key: Option<String>,
-    model: String,
+    model_ocr: String,
+    model_duel: String,
+    model_hunt: String,
     http: reqwest::Client,
 }
 
@@ -25,23 +27,37 @@ pub struct HuntPlan {
     pub corruptions: Vec<Corruption>,
 }
 
+/// Modèle d'une tâche : variable dédiée, sinon ANTHROPIC_MODEL, sinon la valeur par défaut.
+fn model(var: &str) -> String {
+    [var, "ANTHROPIC_MODEL"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|m| !m.trim().is_empty()))
+        .unwrap_or_else(|| "claude-sonnet-5-5".into())
+}
+
 impl Ai {
     pub fn from_env() -> Ai {
         Ai {
             key: std::env::var("ANTHROPIC_API_KEY").ok().filter(|k| !k.is_empty()),
-            model: std::env::var("ANTHROPIC_MODEL").unwrap_or_else(|_| "claude-sonnet-5-5".into()),
+            model_ocr: model("ANTHROPIC_MODEL_OCR"),
+            model_duel: model("ANTHROPIC_MODEL_DUEL"),
+            model_hunt: model("ANTHROPIC_MODEL_HUNT"),
             http: reqwest::Client::new(),
         }
+    }
+
+    pub fn describe(&self) -> String {
+        format!("ocr={} duel={} chasse={}", self.model_ocr, self.model_duel, self.model_hunt)
     }
 
     pub fn enabled(&self) -> bool {
         self.key.is_some()
     }
 
-    async fn ask(&self, system: &str, content: Value, max_tokens: u32) -> Result<String, String> {
+    async fn ask(&self, model: &str, system: &str, content: Value, max_tokens: u32) -> Result<String, String> {
         let key = self.key.as_ref().ok_or("ANTHROPIC_API_KEY manquante")?;
         let body = json!({
-            "model": self.model,
+            "model": model,
             "max_tokens": max_tokens,
             "system": system,
             "messages": [{ "role": "user", "content": content }],
@@ -80,6 +96,7 @@ impl Ai {
             { "type": "text", "text": "Transcris fidèlement le texte de cette page de copie, sans corriger les fautes, sans commentaire. Si la page est vide, réponds par une chaîne vide." }
         ]);
         self.ask(
+            &self.model_ocr,
             "Tu es un moteur de reconnaissance de texte. Tu réponds uniquement par la transcription.",
             content,
             2000,
@@ -97,7 +114,7 @@ impl Ai {
                  2) une contre-attaque : une objection à son idée à laquelle il doit répondre.\n\
                  Cite un court passage de sa copie dans chaque question. Réponds uniquement en JSON : {{\"questions\":[\"...\",\"...\"]}}"
             );
-            if let Ok(r) = self.ask("Tu es un professeur exigeant et bienveillant.", json!(prompt), 600).await {
+            if let Ok(r) = self.ask(&self.model_duel, "Tu es un professeur exigeant et bienveillant.", json!(prompt), 600).await {
                 if let Some(v) = parse_json(&r) {
                     let qs: Vec<String> = v["questions"]
                         .as_array()
@@ -123,7 +140,7 @@ impl Ai {
                  \"wrong\" = la version fausse, \"options\" = 3 formes dont la bonne (word), \"rule\" = la règle en une phrase.\n\
                  Réponds uniquement en JSON : {{\"passage\":\"...\",\"errors\":[{{\"word\":\"\",\"wrong\":\"\",\"options\":[\"\",\"\",\"\"],\"rule\":\"\"}}]}}"
             );
-            if let Ok(r) = self.ask("Tu es un correcteur de français.", json!(prompt), 900).await {
+            if let Ok(r) = self.ask(&self.model_hunt, "Tu es un correcteur de français.", json!(prompt), 900).await {
                 if let Some(v) = parse_json(&r) {
                     let passage = v["passage"].as_str().unwrap_or("").to_string();
                     let errs: Vec<Corruption> =
