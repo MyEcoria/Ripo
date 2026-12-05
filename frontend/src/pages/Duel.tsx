@@ -19,6 +19,7 @@ export default function Duel() {
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState("");
+  const [info, setInfo] = useState({ kind: "", title: "" });
   const [gained, setGained] = useState(0);
   const [error, setError] = useState("");
   const rec = useRef<any>(null);
@@ -27,6 +28,7 @@ export default function Duel() {
     try {
       const st = await api(`/assignments/${id}/status`);
       setAllowed(st.assignment.answer_mode);
+      setInfo({ kind: st.assignment.kind, title: st.assignment.title });
       if (st.assignment.answer_mode === "À l’oral") setMode("oral");
       setPhase(st.duel_rounds_done >= 2 ? "done" : "wait");
       setRound(st.duel_rounds_done + 1);
@@ -89,20 +91,25 @@ export default function Duel() {
   };
 
   if (phase === "load") return error ? <Phone><Back to={`/eleve/devoir/${id}/jeux`} /><div className="err">{error}</div></Phone> : <Loading />;
-  const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, "0");
+  const shown = phase === "play" ? left : total;
+  const mm = Math.floor(shown / 60), ss = String(shown % 60).padStart(2, "0");
 
   return (
     <Phone page="stage wide">
       <div className="row between">
         <Back to={`/eleve/devoir/${id}/jeux`} />
         <div style={{ fontWeight: 700, fontSize: 15 }}>{phase === "done" ? "Défi terminé" : `Manche ${round} sur 2`}</div>
-        <div className="timer" aria-live="off">{phase === "play" ? `${mm}:${ss}` : "—"}</div>
+        <div className="timer" aria-live="off">{`${mm}:${ss}`}</div>
       </div>
       <div className="bar" style={{ height: 10 }}><span style={{ width: phase === "play" ? `${(left / total) * 100}%` : "100%" }} /></div>
 
       {phase === "wait" && (
         <div className="col center grow stage-in" style={{ justifyContent: "center", gap: 18 }}>
-          <Ripo mood="angry" size={116} />
+          <div className="card" style={{ alignSelf: "center", borderRadius: 16, padding: "10px 16px", gap: 2 }}>
+            <div className="small">Ton devoir · {info.kind}</div>
+            <div style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }}>{info.title}</div>
+          </div>
+          <Ripo mood="duel" size={116} />
           <h1 style={{ fontSize: 36, lineHeight: 1.1 }}>{round === 1 ? "Prêt pour le duel ?" : "+ 50 XP ! La contre-attaque arrive"}</h1>
           <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5 }}>La question apparaît au départ du chrono. Réponds avec tes mots.</p>
           <div className="pill" style={{ alignSelf: "center" }}>+ 50 XP à gagner</div>
@@ -148,7 +155,7 @@ export default function Duel() {
           <h1 style={{ fontSize: 36, lineHeight: 1.1 }}>Duel remporté !</h1>
           <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5 }}>Tu as tenu les deux manches : + 100 XP et le badge Duelliste.</p>
           <Link className="btn yellow" style={{ alignSelf: "stretch" }} to={`/eleve/devoir/${id}/chasse`}>Enchaîner avec la chasse</Link>
-          <Link className="btn" style={{ alignSelf: "stretch" }} to={`/eleve/devoir/${id}/jeux`}>Plus tard : salle de jeux</Link>
+          <Link className="btn ghost" style={{ alignSelf: "stretch" }} to={`/eleve/devoir/${id}/jeux`}>Plus tard : salle de jeux</Link>
         </div>
       )}
     </Phone>

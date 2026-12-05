@@ -1,11 +1,21 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, getToken, post, setToken, type User } from "./api";
 
+export interface RegisterInput {
+  first_name: string;
+  last_name: string;
+  email: string;
+  password: string;
+  role: "student" | "teacher";
+  subject?: string;
+  school?: string;
+}
+
 interface Ctx {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
-  register: (b: { name: string; email: string; password: string; role: string }) => Promise<User>;
+  register: (b: RegisterInput) => Promise<User>;
   logout: () => void;
   refresh: () => Promise<void>;
 }

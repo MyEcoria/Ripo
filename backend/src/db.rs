@@ -25,6 +25,16 @@ pub struct User {
     pub streak: u32,
     pub last_day: u64,
     pub badges: Vec<String>,
+    /// Matière enseignée (professeurs). Les anciens comptes sans valeur enseignent le français.
+    #[serde(default = "default_subject")]
+    pub subject: String,
+    /// Établissement (professeurs).
+    #[serde(default)]
+    pub school: String,
+}
+
+fn default_subject() -> String {
+    "Français".into()
 }
 
 #[derive(Clone, Serialize, Deserialize)]
