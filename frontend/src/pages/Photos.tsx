@@ -69,12 +69,15 @@ export default function Photos() {
 
   const current = pages[view];
   return (
-    <Phone tone="dark">
+    <Phone tone="dark" page="duo mainfirst">
+      <div className="pg-head col" style={{ gap: 6 }}>
       <div className="row">
         <Back to="/eleve" light />
         <h1 style={{ fontSize: 24 }}>Montre ta copie</h1>
       </div>
       <p className="muted" style={{ margin: 0, color: "#d9d4f5" }}>Une photo par page, bien à plat et bien éclairée.</p>
+      </div>
+      <section className="pg-main">
       <div className="paper" style={{ minHeight: 280 }}>
         <div>
           {current?.image ? <img src={current.image} alt={`Page ${view + 1}`} /> : current?.text !== undefined ? (
@@ -84,6 +87,8 @@ export default function Photos() {
           )}
         </div>
       </div>
+      </section>
+      <aside className="pg-side">
       <div className="thumbs">
         {pages.map((_, i) => (
           <button key={i} className={`thumb ${i === view ? "on" : ""}`} aria-label={`Voir la page ${i + 1}`} aria-pressed={i === view} onClick={() => setView(i)}>{i + 1}</button>
@@ -114,6 +119,7 @@ export default function Photos() {
           <Link className="btn" to="/eleve">Plus tard</Link>
         </div>
       )}
+      </aside>
     </Phone>
   );
 }

@@ -105,8 +105,23 @@ export function XpCard({ xp, level, inLevel, per }: { xp?: number; level: number
   );
 }
 
-export function Phone({ children, tone }: { children: ReactNode; tone?: "dark" | "violet" }) {
-  return <main className={`phone ${tone ?? ""}`}>{children}</main>;
+/** `page` choisit la mise en page desktop : "split" (colonnes), "stage" (contenu centré). */
+export function Phone({ children, tone, page }: { children: ReactNode; tone?: "dark" | "violet"; page?: string }) {
+  return (
+    <div className={`shell ${tone ?? ""}`}>
+      <main className={`phone ${page ?? ""}`}>{children}</main>
+    </div>
+  );
+}
+
+export function AuthHero() {
+  return (
+    <aside className="auth-hero" aria-hidden="true">
+      <Ripo size={220} mood="win" />
+      <div className="logo" style={{ fontSize: 40, lineHeight: 1.1 }}>Défi puis réplique</div>
+      <p>Photographie ta copie, relève le duel, chasse les erreurs. Révise en jouant avec Ripo.</p>
+    </aside>
+  );
 }
 
 export function Loading() {

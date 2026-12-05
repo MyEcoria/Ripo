@@ -66,14 +66,15 @@ export default function Chasse() {
   };
 
   return (
-    <Phone>
-      <div className="row between">
+    <Phone page="duo mainfirst">
+      <div className="row between pg-head">
         <Back to={`/eleve/devoir/${id}/jeux`} />
         <div className="row" style={{ gap: 4 }} role="img" aria-label={`${h.lives} cœurs restants`}>
           {[0, 1, 2].map((i) => <Heart key={i} full={i < h.lives} />)}
         </div>
         <div className="chip" aria-live="polite">{h.found}/{h.total} · {h.xp} XP</div>
       </div>
+      <section className="pg-main">
       <h1 style={{ fontSize: 32, lineHeight: 1.1, fontWeight: 800 }}>Chasse à l'erreur</h1>
       <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45 }}>Touche les 3 mots fautifs. Une erreur de ta part ou un indice coûte un cœur.</p>
 
@@ -82,8 +83,9 @@ export default function Chasse() {
           <button key={i} className={`word ${w.fixed ? "fixed" : choice?.index === i ? "sel" : ""}`} onClick={() => tap(i)}>{w.text}</button>
         ))}
       </div>
+      </section>
 
-      <div className="col" style={{ marginTop: "auto" }} aria-live="polite">
+      <aside className="pg-side col pg-bottom" aria-live="polite">
         {choice && live && (
           <>
             <div style={{ fontWeight: 700, fontSize: 16 }}>Comment corriger « {choice.word} » ?</div>
@@ -106,7 +108,7 @@ export default function Chasse() {
           </>
         )}
         {h.finished && !h.won && <button className="btn yellow" onClick={load}>Rejouer la chasse</button>}
-      </div>
+      </aside>
     </Phone>
   );
 }

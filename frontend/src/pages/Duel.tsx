@@ -92,7 +92,7 @@ export default function Duel() {
   const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, "0");
 
   return (
-    <Phone>
+    <Phone page="stage wide">
       <div className="row between">
         <Back to={`/eleve/devoir/${id}/jeux`} />
         <div style={{ fontWeight: 700, fontSize: 15 }}>{phase === "done" ? "Défi terminé" : `Manche ${round} sur 2`}</div>
@@ -101,7 +101,7 @@ export default function Duel() {
       <div className="bar" style={{ height: 10 }}><span style={{ width: phase === "play" ? `${(left / total) * 100}%` : "100%" }} /></div>
 
       {phase === "wait" && (
-        <div className="col center grow" style={{ justifyContent: "center", gap: 18 }}>
+        <div className="col center grow stage-in" style={{ justifyContent: "center", gap: 18 }}>
           <Ripo mood="angry" size={116} />
           <h1 style={{ fontSize: 36, lineHeight: 1.1 }}>{round === 1 ? "Prêt pour le duel ?" : "+ 50 XP ! La contre-attaque arrive"}</h1>
           <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5 }}>La question apparaît au départ du chrono. Réponds avec tes mots.</p>
@@ -112,7 +112,7 @@ export default function Duel() {
       )}
 
       {phase === "play" && (
-        <div className="col grow" style={{ gap: 14 }}>
+        <div className="col grow duelplay" style={{ gap: 14 }}>
           <div className="card violet" style={{ borderRadius: 22, padding: 20 }}>
             <div className="small">{round === 1 ? "Le défi, sur ta copie" : "La contre-attaque"}</div>
             <h1 style={{ fontSize: 22, lineHeight: 1.25 }}>{question}</h1>
@@ -143,7 +143,7 @@ export default function Duel() {
       )}
 
       {phase === "done" && (
-        <div className="col center grow" style={{ justifyContent: "center", gap: 18 }}>
+        <div className="col center grow stage-in" style={{ justifyContent: "center", gap: 18 }}>
           <Ripo mood="win" size={130} />
           <h1 style={{ fontSize: 36, lineHeight: 1.1 }}>Duel remporté !</h1>
           <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5 }}>Tu as tenu les deux manches : + 100 XP et le badge Duelliste.</p>

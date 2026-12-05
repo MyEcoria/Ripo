@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
-import { Ripo } from "../ui";
+import { AuthHero, Ripo } from "../ui";
 
 export default function Inscription() {
   const { register } = useAuth();
@@ -23,6 +23,8 @@ export default function Inscription() {
   };
 
   return (
+    <div className="auth-shell">
+    <AuthHero />
     <form className="auth" onSubmit={submit}>
       <div className="row"><Ripo size={72} /><h1 style={{ fontSize: 30 }}>Défi puis réplique</h1></div>
       <h2>Inscription</h2>
@@ -44,5 +46,6 @@ export default function Inscription() {
       <button className="btn yellow" type="submit">Créer mon compte</button>
       <Link to="/connexion">J'ai déjà un compte</Link>
     </form>
+    </div>
   );
 }

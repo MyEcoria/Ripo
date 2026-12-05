@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
-import { Ripo } from "../ui";
+import { AuthHero, Ripo } from "../ui";
 
 export default function Connexion() {
   const { login } = useAuth();
@@ -21,6 +21,8 @@ export default function Connexion() {
   };
 
   return (
+    <div className="auth-shell">
+    <AuthHero />
     <form className="auth" onSubmit={submit}>
       <div className="row"><Ripo size={72} /><h1 style={{ fontSize: 30 }}>Défi puis réplique</h1></div>
       <h2>Connexion</h2>
@@ -35,5 +37,6 @@ export default function Connexion() {
       <Link to="/inscription">Pas encore de compte ? Je m'inscris</Link>
       <div className="muted">Démo : eleve@ripo.app ou prof@ripo.app, mot de passe demo1234.</div>
     </form>
+    </div>
   );
 }
