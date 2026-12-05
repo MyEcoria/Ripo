@@ -24,11 +24,13 @@ export default function ProfProfil() {
   const { user, logout } = useAuth();
   const [classes, setClasses] = useState<ClassInfo[] | null>(null);
   const [devoirs, setDevoirs] = useState<Assignment[] | null>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    api<ClassInfo[]>("/classes").then(setClasses);
-    api<Assignment[]>("/assignments").then(setDevoirs);
+    api<ClassInfo[]>("/classes").then(setClasses).catch((e) => setError(e.message));
+    api<Assignment[]>("/assignments").then(setDevoirs).catch((e) => setError(e.message));
   }, []);
+  if (error) return <div className="desk"><TeacherBar current="profil" /><div className="err">{error}</div></div>;
   if (!classes || !devoirs || !user) return <Loading />;
 
   const today = new Date().toISOString().slice(0, 10);

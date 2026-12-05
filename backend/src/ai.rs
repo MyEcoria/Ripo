@@ -35,26 +35,54 @@ fn model(var: &str) -> String {
         .unwrap_or_else(|| "claude-sonnet-5-5".into())
 }
 
+/// Client HTTP avec un délai maximal de 60 s par requête.
+fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default()
+}
+
+/// Message renvoyé au client quand l'API échoue ; le détail reste dans les journaux du serveur.
+const AI_FAILED: &str = "Le service d'IA a échoué, réessaie.";
+
+/// Journalise le détail d'une erreur d'IA et renvoie le message générique.
+fn ai_failed(detail: &str) -> String {
+    eprintln!("Erreur IA : {detail}");
+    AI_FAILED.to_string()
+}
+
 impl Ai {
     pub fn from_env() -> Ai {
         Ai {
-            key: std::env::var("ANTHROPIC_API_KEY").ok().filter(|k| !k.is_empty()),
+            key: std::env::var("ANTHROPIC_API_KEY")
+                .ok()
+                .filter(|k| !k.is_empty()),
             model_ocr: model("ANTHROPIC_MODEL_OCR"),
             model_duel: model("ANTHROPIC_MODEL_DUEL"),
             model_hunt: model("ANTHROPIC_MODEL_HUNT"),
-            http: reqwest::Client::new(),
+            http: http_client(),
         }
     }
 
     pub fn describe(&self) -> String {
-        format!("ocr={} duel={} chasse={}", self.model_ocr, self.model_duel, self.model_hunt)
+        format!(
+            "ocr={} duel={} chasse={}",
+            self.model_ocr, self.model_duel, self.model_hunt
+        )
     }
 
     pub fn enabled(&self) -> bool {
         self.key.is_some()
     }
 
-    async fn ask(&self, model: &str, system: &str, content: Value, max_tokens: u32) -> Result<String, String> {
+    async fn ask(
+        &self,
+        model: &str,
+        system: &str,
+        content: Value,
+        max_tokens: u32,
+    ) -> Result<String, String> {
         let key = self.key.as_ref().ok_or("ANTHROPIC_API_KEY manquante")?;
         let body = json!({
             "model": model,
@@ -70,11 +98,11 @@ impl Ai {
             .json(&body)
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| ai_failed(&e.to_string()))?;
         let status = res.status();
-        let v: Value = res.json().await.map_err(|e| e.to_string())?;
+        let v: Value = res.json().await.map_err(|e| ai_failed(&e.to_string()))?;
         if !status.is_success() {
-            return Err(format!("API {status}: {v}"));
+            return Err(ai_failed(&format!("API {status}: {v}")));
         }
         Ok(v["content"][0]["text"].as_str().unwrap_or("").to_string())
     }
@@ -114,11 +142,23 @@ impl Ai {
                  2) une contre-attaque : une objection à son idée à laquelle il doit répondre.\n\
                  Cite un court passage de sa copie dans chaque question. Réponds uniquement en JSON : {{\"questions\":[\"...\",\"...\"]}}"
             );
-            if let Ok(r) = self.ask(&self.model_duel, "Tu es un professeur exigeant et bienveillant.", json!(prompt), 600).await {
+            if let Ok(r) = self
+                .ask(
+                    &self.model_duel,
+                    "Tu es un professeur exigeant et bienveillant.",
+                    json!(prompt),
+                    600,
+                )
+                .await
+            {
                 if let Some(v) = parse_json(&r) {
                     let qs: Vec<String> = v["questions"]
                         .as_array()
-                        .map(|a| a.iter().filter_map(|q| q.as_str().map(String::from)).collect())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|q| q.as_str().map(String::from))
+                                .collect()
+                        })
                         .unwrap_or_default();
                     if qs.len() >= 2 {
                         return qs.into_iter().take(2).collect();
@@ -140,13 +180,24 @@ impl Ai {
                  \"wrong\" = la version fausse, \"options\" = 3 formes dont la bonne (word), \"rule\" = la règle en une phrase.\n\
                  Réponds uniquement en JSON : {{\"passage\":\"...\",\"errors\":[{{\"word\":\"\",\"wrong\":\"\",\"options\":[\"\",\"\",\"\"],\"rule\":\"\"}}]}}"
             );
-            if let Ok(r) = self.ask(&self.model_hunt, "Tu es un correcteur de français.", json!(prompt), 900).await {
+            if let Ok(r) = self
+                .ask(
+                    &self.model_hunt,
+                    "Tu es un correcteur de français.",
+                    json!(prompt),
+                    900,
+                )
+                .await
+            {
                 if let Some(v) = parse_json(&r) {
                     let passage = v["passage"].as_str().unwrap_or("").to_string();
                     let errs: Vec<Corruption> =
                         serde_json::from_value(v["errors"].clone()).unwrap_or_default();
                     if errs.len() == 3 && passage.split_whitespace().count() >= 15 {
-                        return HuntPlan { passage, corruptions: errs };
+                        return HuntPlan {
+                            passage,
+                            corruptions: errs,
+                        };
                     }
                 }
             }
@@ -162,7 +213,7 @@ fn parse_json(s: &str) -> Option<Value> {
 }
 
 pub fn sentences(text: &str) -> Vec<String> {
-    text.split(|c| c == '.' || c == '!' || c == '?' || c == '\n')
+    text.split(['.', '!', '?', '\n'])
         .map(|s| s.trim().to_string())
         .filter(|s| s.split_whitespace().count() >= 5)
         .collect()
@@ -180,7 +231,10 @@ fn clip(s: &str, max: usize) -> String {
 fn fallback_questions(text: &str) -> Vec<String> {
     let ss = sentences(text);
     let mut rng = rand::rng();
-    let first = ss.choose(&mut rng).cloned().unwrap_or_else(|| clip(text, 18));
+    let first = ss
+        .choose(&mut rng)
+        .cloned()
+        .unwrap_or_else(|| clip(text, 18));
     let second = ss
         .iter()
         .filter(|s| **s != first)
@@ -189,7 +243,10 @@ fn fallback_questions(text: &str) -> Vec<String> {
         .map(|s| s.to_string())
         .unwrap_or_else(|| first.clone());
     vec![
-        format!("Tu écris : « {} ». Pourquoi ? Donne un exemple précis.", clip(&first, 22)),
+        format!(
+            "Tu écris : « {} ». Pourquoi ? Donne un exemple précis.",
+            clip(&first, 22)
+        ),
         format!(
             "Plus loin, tu écris : « {} ». Quelqu'un te répond le contraire. Que lui réponds-tu ?",
             clip(&second, 22)
@@ -204,7 +261,9 @@ pub fn strip_punct(w: &str) -> (&str, &str) {
 
 fn swap_letters(word: &str, rng: &mut impl Rng) -> String {
     let mut c: Vec<char> = word.chars().collect();
-    let spots: Vec<usize> = (1..c.len().saturating_sub(2)).filter(|&i| c[i] != c[i + 1]).collect();
+    let spots: Vec<usize> = (1..c.len().saturating_sub(2))
+        .filter(|&i| c[i] != c[i + 1])
+        .collect();
     if let Some(&i) = spots.choose(rng) {
         c.swap(i, i + 1);
     }
@@ -215,7 +274,11 @@ pub fn fallback_hunt(text: &str) -> HuntPlan {
     let mut rng = rand::rng();
     let words: Vec<&str> = text.split_whitespace().collect();
     let len = words.len().min(40);
-    let start = if words.len() > 40 { rng.random_range(0..=words.len() - 40) } else { 0 };
+    let start = if words.len() > 40 {
+        rng.random_range(0..=words.len() - 40)
+    } else {
+        0
+    };
     let passage = words[start..start + len].join(" ");
     let mut candidates: Vec<usize> = (0..len)
         .filter(|&i| {
@@ -241,10 +304,18 @@ pub fn fallback_hunt(text: &str) -> HuntPlan {
             let mut options = vec![word.clone(), wrong.clone(), swap_letters(&word, &mut rng)];
             options.dedup();
             options.shuffle(&mut rng);
-            Corruption { word, wrong, options, rule: "Vérifie l'orthographe de ce mot.".into() }
+            Corruption {
+                word,
+                wrong,
+                options,
+                rule: "Vérifie l'orthographe de ce mot.".into(),
+            }
         })
         .collect();
-    HuntPlan { passage, corruptions }
+    HuntPlan {
+        passage,
+        corruptions,
+    }
 }
 
 /// Mots de plus de 3 lettres, en minuscules, pour comparer une réponse à la copie.
@@ -268,4 +339,31 @@ pub fn score_answer(answer: &str, copy: &str, secs: u32, limit: u32) -> f32 {
     };
     let speed = if secs <= limit { 1.0 } else { 0.0 };
     0.4 * length + 0.4 * (overlap / 0.35).min(1.0) + 0.2 * speed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sentences_split_on_all_terminators() {
+        let t =
+            "un deux trois quatre cinq. six sept huit neuf dix! a b c d e? f g h i j\nk l m n o";
+        assert_eq!(sentences(t).len(), 5);
+    }
+
+    #[test]
+    fn sentences_drop_short_parts() {
+        assert_eq!(
+            sentences("Trop court. Encore. un deux trois quatre cinq"),
+            vec!["un deux trois quatre cinq"]
+        );
+    }
+
+    #[test]
+    fn ai_failed_hides_detail() {
+        let msg = ai_failed("API 401: {\"secret\":\"x\"}");
+        assert_eq!(msg, AI_FAILED);
+        assert!(!msg.contains("401"));
+    }
 }

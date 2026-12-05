@@ -31,6 +31,7 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Hache un mot de passe avec Argon2 (bloquant : hors runtime async, sinon `hash_password_async`).
 pub fn hash_password(pw: &str) -> String {
     let bytes: [u8; 16] = rand::random();
     let salt = SaltString::encode_b64(&bytes).expect("sel");
@@ -40,9 +41,24 @@ pub fn hash_password(pw: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Vérifie un mot de passe contre son hachage (bloquant : sinon `check_password_async`).
 pub fn check_password(pw: &str, hash: &str) -> bool {
     PasswordHash::new(hash)
         .map(|h| Argon2::default().verify_password(pw.as_bytes(), &h).is_ok())
+        .unwrap_or(false)
+}
+
+/// Hache un mot de passe sur un thread bloquant, sans geler le runtime.
+pub async fn hash_password_async(pw: String) -> String {
+    tokio::task::spawn_blocking(move || hash_password(&pw))
+        .await
+        .unwrap_or_default()
+}
+
+/// Vérifie un mot de passe sur un thread bloquant, sans geler le runtime.
+pub async fn check_password_async(pw: String, hash: String) -> bool {
+    tokio::task::spawn_blocking(move || check_password(&pw, &hash))
+        .await
         .unwrap_or(false)
 }
 
@@ -72,6 +88,34 @@ impl FromRequestParts<AppState> for Auth {
             .ok_or_else(unauthorized)?;
         let db = state.db.lock().unwrap();
         let uid = db.sessions.get(token).ok_or_else(unauthorized)?;
-        db.users.get(uid).cloned().map(Auth).ok_or_else(unauthorized)
+        db.users
+            .get(uid)
+            .cloned()
+            .map(Auth)
+            .ok_or_else(unauthorized)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_then_check_roundtrip() {
+        let h = hash_password("secret123");
+        assert!(check_password("secret123", &h));
+        assert!(!check_password("autre", &h));
+    }
+
+    #[test]
+    fn check_rejects_invalid_hash() {
+        assert!(!check_password("secret123", "pas-un-hash"));
+    }
+
+    #[tokio::test]
+    async fn async_roundtrip() {
+        let h = hash_password_async("secret123".into()).await;
+        assert!(check_password_async("secret123".into(), h.clone()).await);
+        assert!(!check_password_async("autre".into(), h).await);
     }
 }

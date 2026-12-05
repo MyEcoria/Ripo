@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -145,17 +146,47 @@ pub fn new_id() -> String {
 }
 
 impl Db {
+    /// Enregistre la base sans risque de fichier tronqué ; journalise les erreurs.
     pub fn save(&self, path: &str) {
-        if let Ok(json) = serde_json::to_string(self) {
-            let _ = std::fs::write(path, json);
+        if let Err(e) = self.write_atomic(path) {
+            eprintln!("Erreur d'enregistrement de {path} : {e}");
         }
     }
 
+    /// Écrit dans `<path>.tmp`, force l'écriture disque, puis renomme sur `path`.
+    fn write_atomic(&self, path: &str) -> std::io::Result<()> {
+        let json = serde_json::to_vec(self)?;
+        let tmp = format!("{path}.tmp");
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(&json)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    }
+
+    /// Charge la base ; arrête le programme si le fichier existe mais est illisible.
     pub fn load(path: &str) -> Db {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        Self::try_load(path).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Base vide si le fichier est absent ; erreur (avec copie de secours) s'il est illisible.
+    fn try_load(path: &str) -> Result<Db, String> {
+        let text = match std::fs::read_to_string(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Db::default()),
+            other => other.map_err(|e| e.to_string()),
+        };
+        text.and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+            .map_err(|cause| Self::quarantine(path, &cause))
+    }
+
+    /// Copie le fichier illisible en `<path>.bad-<secondes unix>` et décrit l'erreur.
+    fn quarantine(path: &str, cause: &str) -> String {
+        let bad = format!("{path}.bad-{}", now());
+        let copy = match std::fs::copy(path, &bad) {
+            Ok(_) => format!("copie conservée dans {bad}"),
+            Err(e) => format!("copie de secours impossible : {e}"),
+        };
+        format!("Base {path} illisible ({cause}) ; {copy}. Démarrage arrêté pour ne pas écraser les données.")
     }
 
     pub fn user_by_email(&self, email: &str) -> Option<&User> {
@@ -168,7 +199,11 @@ impl Db {
             u.xp += xp;
             let day = today();
             if u.last_day != day {
-                u.streak = if u.last_day + 1 == day { u.streak + 1 } else { 1 };
+                u.streak = if u.last_day + 1 == day {
+                    u.streak + 1
+                } else {
+                    1
+                };
                 u.last_day = day;
             }
         }
@@ -204,5 +239,67 @@ impl Db {
         self.hunts
             .values()
             .find(|h| h.assignment_id == assignment_id && h.student_id == student_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Crée un dossier temporaire unique pour un test.
+    fn temp_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("ripo-db-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn save_then_load_roundtrip() {
+        let dir = temp_dir();
+        let path = dir.join("data.json").to_string_lossy().to_string();
+        let mut db = Db::default();
+        db.sessions.insert("tok".into(), "u1".into());
+        db.save(&path);
+        let loaded = Db::load(&path);
+        assert_eq!(loaded.sessions.get("tok").map(String::as_str), Some("u1"));
+        assert!(!dir.join("data.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_file_gives_empty_db() {
+        let dir = temp_dir();
+        let db = Db::try_load(&dir.join("absent.json").to_string_lossy()).unwrap();
+        assert!(db.users.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_file_is_refused_and_backed_up() {
+        let dir = temp_dir();
+        let path = dir.join("data.json");
+        std::fs::write(&path, "{pas du json").unwrap();
+        assert!(Db::try_load(&path.to_string_lossy()).is_err());
+        let backups = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("data.json.bad-")
+            })
+            .count();
+        assert_eq!(backups, 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{pas du json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[should_panic(expected = "illisible")]
+    fn load_panics_on_corrupt_file() {
+        let dir = temp_dir();
+        let path = dir.join("data.json");
+        std::fs::write(&path, "nope").unwrap();
+        Db::load(&path.to_string_lossy());
     }
 }

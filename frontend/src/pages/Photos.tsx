@@ -72,6 +72,21 @@ export default function Photos() {
     setView("cam");
   };
 
+  /** Après un échec de lecture, retire les photos pour ne garder que les pages saisies à la main. */
+  const dropPhotos = () => {
+    const kept = pages.filter((p) => p.image === undefined);
+    setPages(kept);
+    setView(kept.length ? 0 : "cam");
+    setError("");
+  };
+
+  /** Ajoute une page à saisir à la main, dans la limite de 8 pages. */
+  const addText = () => {
+    if (pages.length >= MAX_PAGES) return;
+    setPages([...pages, { text: "" }]);
+    setView(pages.length);
+  };
+
   const send = async () => {
     setSending(true);
     setError("");
@@ -128,9 +143,14 @@ export default function Photos() {
           <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
           <button className="shutter" aria-label={view === "cam" ? "Prendre une photo de la page" : "Revenir à la caméra"} onClick={shoot} disabled={pages.length >= MAX_PAGES} />
           <div className="muted" style={{ color: "#d9d4f5" }} aria-live="polite">{hint(pages.length, live)}</div>
-          {manual && (
-            <button className="link" onClick={() => { setPages([...pages, { text: "" }]); setView(pages.length); }}>
+          {manual && pages.length < MAX_PAGES && (
+            <button className="link" onClick={addText}>
               Saisir le texte d’une page à la main
+            </button>
+          )}
+          {manual && pages.some((p) => p.image) && (
+            <button className="link" onClick={dropPhotos}>
+              Retirer les photos illisibles
             </button>
           )}
           <div className="err" aria-live="polite">{error}</div>

@@ -29,8 +29,10 @@ export default function ProfDevoir() {
   const [mode, setMode] = useState("Au choix");
   const [message, setMessage] = useState("");
   const [done, setDone] = useState("");
+  const [error, setError] = useState("");
 
-  useEffect(() => { api<ClassInfo[]>("/classes").then((c) => { setClasses(c); if (c[0]) setClasse(c[0].id); }); }, []);
+  useEffect(() => { api<ClassInfo[]>("/classes").then((c) => { setClasses(c); if (c[0]) setClasse(c[0].id); }).catch((e) => setError(e.message)); }, []);
+  if (error && user) return <div className="desk"><TeacherBar current="devoir" /><div className="err">{error}</div><Link to="/prof">Retour</Link></div>;
   if (!classes || !user) return <Loading />;
 
   const d = TYPES[type];
