@@ -14,6 +14,15 @@ backend/    API Rust (axum), données en mémoire sauvegardées dans data.json
 frontend/   React + Vite + TypeScript, d'après la maquette « Défi puis réplique »
 ```
 
+## Lancer avec Docker
+
+```bash
+cp backend/.env.example backend/.env   # optionnel : clé API et modèles
+docker compose up --build
+```
+
+L'app est sur http://localhost:3000 (changer avec `WEB_PORT`). Deux conteneurs : `backend` (Rust, données dans le volume `ripo-data`) et `frontend` (nginx, qui sert React et relaie `/api` vers le backend).
+
 ## Lancer en local
 
 ```bash

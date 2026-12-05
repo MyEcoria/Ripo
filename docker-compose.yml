@@ -1,0 +1,23 @@
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env   # optionnel : clé API et modèles (voir backend/.env.example)
+        required: false
+    environment:
+      PORT: 8080
+      RIPO_DATA: /data/data.json
+    volumes:
+      - ripo-data:/data
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  ripo-data:
