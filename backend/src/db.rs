@@ -34,6 +34,19 @@ pub struct User {
     /// Établissement (professeurs).
     #[serde(default)]
     pub school: String,
+    /// Confirmation de l'adresse email en attente ; absente = compte actif.
+    #[serde(default)]
+    pub check: Option<EmailCheck>,
+}
+
+/// Lien de confirmation envoyé par email, pas encore ouvert.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct EmailCheck {
+    pub token: String,
+    /// Fin de validité (secondes Unix).
+    pub expires: u64,
+    /// Dernier envoi (anti-rafale des renvois).
+    pub sent: u64,
 }
 
 fn default_subject() -> String {

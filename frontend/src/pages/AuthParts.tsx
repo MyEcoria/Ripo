@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { post } from "../api";
 import type { ReactNode } from "react";
 import { Ripo } from "../ui";
 
@@ -30,4 +32,17 @@ export function AuthFrame({ title, children, footer }: { title: string; children
       </div>
     </div>
   );
+}
+
+/** Lien « renvoyer l'email de confirmation » pour l'adresse donnée (le serveur limite à un par minute). */
+export function RenvoyerConfirmation({ email }: { email: string }) {
+  const [etat, setEtat] = useState<"" | "envoi" | "fait">("");
+  const renvoyer = async () => {
+    setEtat("envoi");
+    await post("/auth/resend", { email: email.trim() }).catch(() => undefined);
+    setEtat("fait");
+  };
+  return etat === "fait"
+    ? <div aria-live="polite" style={{ fontWeight: 700 }}>Email renvoyé. Pensez à regarder dans les indésirables.</div>
+    : <button type="button" className="link" style={{ padding: 0, alignSelf: "flex-start" }} disabled={etat === "envoi"} onClick={renvoyer}>Renvoyer l’email de confirmation</button>;
 }

@@ -5,6 +5,9 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::account::{
+    activate, confirm_route, free_pending, needs_confirmation, new_check, resend_route,
+};
 use crate::ai::score_answer;
 use crate::auth::{check_password_async, hash_password_async, ApiError, Auth};
 use crate::classes::{
@@ -29,6 +32,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
+        .route("/api/auth/confirm", post(confirm_route))
+        .route("/api/auth/resend", post(resend_route))
         .route("/api/me", get(me))
         .route("/api/classes", get(list_classes).post(create_class))
         .route("/api/classes/{id}/invite", post(invite))
@@ -187,10 +192,20 @@ fn validate_register(
 async fn register(State(st): State<AppState>, Json(b): Json<RegisterBody>) -> ApiResult {
     let (first, last, email, subject, school) = validate_register(&b)?;
     let hash = hash_password_async(b.password.clone()).await;
+    let at = now();
     let mut db = st.db.lock().unwrap();
+    // Un compte jamais confirmé est remplacé : seul le titulaire de l'adresse pourra l'activer.
+    free_pending(&mut db, &email, at)?;
     if db.user_by_email(&email).is_some() {
         return Err(ApiError::conflict(
             "Un compte existe déjà avec cette adresse.",
+        ));
+    }
+    let check = needs_confirmation(&st.mail).then(|| new_check(at));
+    if check.is_some() && !st.mail.reserve_confirmation(at / 3600) {
+        return Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Trop d'inscriptions en ce moment : réessaie dans une heure.".into(),
         ));
     }
     let user = User {
@@ -205,28 +220,50 @@ async fn register(State(st): State<AppState>, Json(b): Json<RegisterBody>) -> Ap
         badges: vec![],
         subject,
         school,
+        check,
     };
-    let token = new_id();
-    db.sessions.insert(token.clone(), user.id.clone());
-    let view = user_view(&user);
     let invitations = db
         .classes
         .iter()
         .filter(|c| c.status_of(&user.email) == Some(MemberStatus::Invited))
         .count();
-    let welcome = crate::mail::welcome(&st.mail, &first, user.role == Role::Teacher, invitations);
+    let link = user.check.as_ref().map(|c| c.token.clone());
+    let welcome = crate::mail::welcome(
+        &st.mail,
+        &first,
+        user.role == Role::Teacher,
+        invitations,
+        link.as_deref(),
+    );
     let to = user.email.clone();
+    let reply = if link.is_some() {
+        json!({ "pending": true, "email": to })
+    } else {
+        let token = new_id();
+        db.sessions.insert(token.clone(), user.id.clone());
+        json!({ "token": token, "user": user_view(&user) })
+    };
     db.users.insert(user.id.clone(), user);
     save(&st, &db);
     drop(db);
     st.mail.send(&to, welcome);
-    Ok(Json(json!({ "token": token, "user": view })))
+    Ok(Json(reply))
 }
 
 #[derive(Deserialize)]
 struct LoginBody {
     email: String,
     password: String,
+    /// Jeton du lien de confirmation : active le compte à cette connexion.
+    #[serde(default)]
+    confirm_token: Option<String>,
+}
+
+/// Hash d'un mot de passe inconnu : une adresse sans compte coûte le même temps qu'un mauvais
+/// mot de passe (le temps de réponse ne révèle pas les comptes).
+fn dummy_hash() -> &'static str {
+    static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HASH.get_or_init(|| crate::auth::hash_password("ripo-pas-de-compte"))
 }
 
 /// Vrai si le mot de passe (128 caractères max, avant Argon2) correspond à l'utilisateur.
@@ -234,6 +271,14 @@ async fn login_ok(password: &str, user: Option<&User>) -> bool {
     match user {
         Some(u) if password.chars().count() <= 128 => {
             check_password_async(password.to_string(), u.pass_hash.clone()).await
+        }
+        None if password.chars().count() <= 128 => {
+            // Même coût qu'un vrai essai, toujours refusé.
+            let hash = tokio::task::spawn_blocking(|| dummy_hash().to_string())
+                .await
+                .unwrap_or_default();
+            let _ = check_password_async(password.to_string(), hash).await;
+            false
         }
         _ => false,
     }
@@ -249,9 +294,24 @@ async fn login(State(st): State<AppState>, Json(b): Json<LoginBody>) -> ApiResul
             "Email ou mot de passe incorrect.".into(),
         ));
     }
-    let user = user.unwrap();
-    let token = new_id();
+    let mut user = user.unwrap();
     let mut db = st.db.lock().unwrap();
+    if user.check.is_some() {
+        let Some(link) = b.confirm_token.as_deref() else {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Confirme d'abord ton adresse email : ouvre le lien reçu à la création du compte."
+                    .into(),
+            ));
+        };
+        let stored = db
+            .users
+            .get_mut(&user.id)
+            .ok_or_else(|| ApiError::bad("Compte introuvable."))?;
+        activate(stored, link.trim(), now())?;
+        user = stored.clone();
+    }
+    let token = new_id();
     db.sessions.insert(token.clone(), user.id.clone());
     save(&st, &db);
     Ok(Json(json!({ "token": token, "user": user_view(&user) })))
@@ -989,6 +1049,7 @@ mod tests {
             badges: vec![],
             subject: String::new(),
             school: String::new(),
+            check: None,
         };
         assert!(!login_ok(&"a".repeat(129), Some(&u)).await);
         let u = User {

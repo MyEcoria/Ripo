@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { useAuth } from "./auth";
 import { Loading } from "./ui";
 import Connexion from "./pages/Connexion";
+import { ConfirmerApp, ConfirmerProf } from "./pages/Confirmer";
 import Inscription from "./pages/Inscription";
 import ProfProfil from "./pages/ProfProfil";
 import ProfMonProfil from "./pages/ProfMonProfil";
@@ -36,6 +37,8 @@ export default function App() {
       <Route path="/" element={<Home />} />
       <Route path="/connexion" element={<Connexion />} />
       <Route path="/inscription" element={<Inscription />} />
+      <Route path="/confirmer" element={<ConfirmerProf />} />
+      <Route path="/app/confirmer" element={<ConfirmerApp />} />
       <Route path="/prof" element={t(<ProfProfil />)} />
       <Route path="/prof/profil" element={t(<ProfMonProfil />)} />
       <Route path="/prof/devoir" element={t(<ProfDevoir />)} />

@@ -51,6 +51,10 @@ impl Security {
 /// est enregistrée mais sans email) : Ripo ne doit pas servir à envoyer du spam.
 pub const DAILY_INVITES: u32 = 300;
 
+/// Emails de confirmation (inscriptions et renvois) par heure, tous comptes confondus :
+/// empêche de se servir de l'inscription pour inonder des boîtes mail.
+pub const HOURLY_CONFIRMS: u32 = 200;
+
 /// Expéditeur des emails de Ripo.
 pub struct Mailer {
     /// Emails d'invitation envoyés aujourd'hui, par professeur : (jour, nombre).
@@ -92,11 +96,17 @@ impl Mailer {
     /// Panique au démarrage si la configuration est incohérente (mieux qu'un échec silencieux).
     pub fn from_env() -> Mailer {
         let mut m = Mailer::disabled();
-        m.web_url = var("RIPO_WEB_URL").unwrap_or_default();
+        m.web_url = var("RIPO_WEB_URL")
+            .unwrap_or_default()
+            .trim_end_matches('/')
+            .to_string();
         m.app_url = var("RIPO_APP_URL").unwrap_or_default();
         let Some(host) = var("SMTP_HOST") else {
             return m;
         };
+        if m.web_url.is_empty() {
+            panic!("RIPO_WEB_URL est obligatoire avec SMTP_HOST : les liens des emails pointent vers le site.");
+        }
         let security = Security::parse(&var("SMTP_SECURITY").unwrap_or_default())
             .unwrap_or_else(|e| panic!("{e}"));
         let port = match var("SMTP_PORT") {
@@ -132,10 +142,28 @@ impl Mailer {
     /// ## Returns
     /// Combien des `wanted` emails peuvent partir (0 quand le quota est atteint).
     pub fn reserve(&self, teacher_id: &str, wanted: usize, day: u64) -> usize {
+        self.reserve_in(&format!("invite:{teacher_id}"), wanted, day, DAILY_INVITES)
+    }
+
+    /// # Réserve un email de confirmation dans le quota global de l'heure
+    ///
+    /// ## Returns
+    /// `false` si [`HOURLY_CONFIRMS`] emails sont déjà partis cette heure-ci.
+    pub fn reserve_confirmation(&self, hour: u64) -> bool {
+        self.reserve_in("confirm", 1, hour, HOURLY_CONFIRMS) == 1
+    }
+
+    /// # Quota générique : `limit` envois par période, par clé
+    fn reserve_in(&self, key: &str, wanted: usize, period: u64, limit: u32) -> usize {
         let mut sent = self.sent.lock().unwrap();
-        sent.retain(|_, (d, _)| *d == day);
-        let used = sent.entry(teacher_id.to_string()).or_insert((day, 0));
-        let ok = (DAILY_INVITES.saturating_sub(used.1) as usize).min(wanted);
+        sent.retain(|k, (p, _)| {
+            *p == period || !k.starts_with(key.split(':').next().unwrap_or(key))
+        });
+        let used = sent.entry(key.to_string()).or_insert((period, 0));
+        if used.0 != period {
+            *used = (period, 0);
+        }
+        let ok = (limit.saturating_sub(used.1) as usize).min(wanted);
         used.1 += ok as u32;
         ok
     }
@@ -164,6 +192,35 @@ impl Mailer {
                 }
             }
         });
+    }
+
+    /// # Envoie un email et attend la réponse du serveur (diagnostic `--test-email`)
+    ///
+    /// ## Raises
+    /// Le message d'erreur SMTP (connexion, TLS, identifiants, adresse refusée…).
+    pub async fn send_now(&self, to: &str, mail: Mail) -> Result<(), String> {
+        let (Some(t), Some(from)) = (&self.transport, &self.from) else {
+            return Err("SMTP non configuré : SMTP_HOST est vide.".into());
+        };
+        let msg = build(from.clone(), to, &mail)?;
+        t.send(msg).await.map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
+/// # Email de test envoyé par `ripo-backend --test-email <adresse>`
+pub fn test_mail(m: &Mailer) -> Mail {
+    Mail {
+        subject: "Ripo : test d'envoi".into(),
+        body: format!(
+            "Ceci est un email de test envoyé par le backend Ripo.\n\n\
+             Lien d'exemple vers l'app : {}\nSite (RIPO_WEB_URL) : {}\n",
+            app_confirm_link("test"),
+            if m.web_url.is_empty() {
+                "(vide)"
+            } else {
+                &m.web_url
+            }
+        ),
     }
 }
 
@@ -200,18 +257,70 @@ fn link(label: &str, url: &str) -> String {
     }
 }
 
+/// Lien profond qui ouvre l'écran de confirmation de l'app élève.
+pub fn app_confirm_link(token: &str) -> String {
+    format!("ripo://app/confirmer?token={token}")
+}
+
+/// # Lien de confirmation à mettre dans l'email
+///
+/// Élève : page relais du site (les messageries rendent rarement `ripo://` cliquable), qui
+/// ouvre l'app ; sans `RIPO_WEB_URL`, le lien `ripo://` seul. Professeur : page du site.
+pub fn confirm_link(m: &Mailer, teacher: bool, token: &str) -> String {
+    match (teacher, m.web_url.is_empty()) {
+        (true, _) => format!("{}/confirmer?token={token}", m.web_url),
+        (false, false) => format!("{}/app/confirmer?token={token}", m.web_url),
+        (false, true) => app_confirm_link(token),
+    }
+}
+
 /// # Email de bienvenue à la création du compte
 ///
 /// ## Args
 /// - `invitations` : invitations de classe qui attendent déjà l'élève.
-pub fn welcome(m: &Mailer, first_name: &str, teacher: bool, invitations: usize) -> Mail {
+/// - `token` : jeton de confirmation de l'adresse ; l'email contient alors le lien à ouvrir.
+pub fn welcome(
+    m: &Mailer,
+    first_name: &str,
+    teacher: bool,
+    invitations: usize,
+    token: Option<&str>,
+) -> Mail {
     let name = one_line(first_name);
+    let confirm = token.map(|t| {
+        let mut text = format!(
+            "\nPour activer ton compte, ouvre ce lien sur ton téléphone (l'app Ripo s'ouvre) \
+             puis connecte-toi :\n{}\n",
+            confirm_link(m, teacher, t)
+        );
+        if teacher {
+            text = format!(
+                "\nPour activer votre compte, ouvrez ce lien puis connectez-vous :\n{}\n",
+                confirm_link(m, teacher, t)
+            );
+        } else if !m.web_url.is_empty() {
+            text += &format!(
+                "Si l'app ne s'ouvre pas, ce lien direct : {}\n",
+                app_confirm_link(t)
+            );
+        }
+        text + if teacher {
+            "Le lien est valable 48 heures. Si vous n'avez pas créé de compte Ripo, ignorez cet email.\n"
+        } else {
+            "Le lien est valable 48 heures. Si tu n'as pas créé de compte Ripo, ignore cet email.\n"
+        }
+    });
+    let confirm = confirm.unwrap_or_default();
     let body = if teacher {
         format!(
-            "Bonjour {name},\n\nVotre compte professeur Ripo est créé.\n\
+            "Bonjour {name},\n\nVotre compte professeur Ripo est créé.\n{confirm}\n\
              Créez une classe, ajoutez l'adresse de vos élèves : ils reçoivent une invitation \
              à accepter dans l'app Ripo.\n{}\nÀ bientôt,\nRipo\n",
-            link("Votre espace", &m.web_url)
+            if token.is_some() {
+                String::new()
+            } else {
+                link("Votre espace", &m.web_url)
+            }
         )
     } else {
         let waiting = match invitations {
@@ -219,10 +328,14 @@ pub fn welcome(m: &Mailer, first_name: &str, teacher: bool, invitations: usize) 
             1 => "Une invitation de classe t'attend déjà dans l'onglet Devoirs : accepte-la pour voir tes devoirs.".to_string(),
             n => format!("{n} invitations de classe t'attendent déjà dans l'onglet Devoirs."),
         };
-        format!("Salut {name} !\n\nTon compte Ripo est créé.\n{waiting}\n\nÀ bientôt,\nRipo\n")
+        format!("Salut {name} !\n\nTon compte Ripo est créé.\n{confirm}\n{waiting}\n\nÀ bientôt,\nRipo\n")
     };
     Mail {
-        subject: "Bienvenue sur Ripo".into(),
+        subject: if token.is_some() {
+            "Confirme ton adresse Ripo".into()
+        } else {
+            "Bienvenue sur Ripo".into()
+        },
         body,
     }
 }
@@ -285,6 +398,17 @@ mod tests {
     }
 
     #[test]
+    fn hourly_confirmation_quota() {
+        let m = mailer();
+        for _ in 0..HOURLY_CONFIRMS {
+            assert!(m.reserve_confirmation(7));
+        }
+        assert!(!m.reserve_confirmation(7));
+        assert!(m.reserve_confirmation(8), "nouvelle heure");
+        assert_eq!(m.reserve("t", 5, 1), 5, "quota des invitations séparé");
+    }
+
+    #[test]
     fn security_parse() {
         assert_eq!(Security::parse(""), Ok(Security::StartTls));
         assert_eq!(Security::parse(" TLS "), Ok(Security::Tls));
@@ -311,11 +435,35 @@ mod tests {
     #[test]
     fn welcome_mentions_waiting_invitations() {
         let m = mailer();
-        assert!(welcome(&m, "Léa", false, 1).body.contains("Une invitation"));
-        assert!(welcome(&m, "Léa", false, 3).body.contains("3 invitations"));
-        assert!(welcome(&m, "Paul", true, 0)
+        assert!(welcome(&m, "Léa", false, 1, None)
+            .body
+            .contains("Une invitation"));
+        assert!(welcome(&m, "Léa", false, 3, None)
+            .body
+            .contains("3 invitations"));
+        assert!(welcome(&m, "Paul", true, 0, None)
             .body
             .contains("compte professeur"));
+    }
+
+    #[test]
+    fn confirmation_links() {
+        let mut m = mailer();
+        let mail = welcome(&m, "Léa", false, 0, Some("abc"));
+        assert_eq!(mail.subject, "Confirme ton adresse Ripo");
+        assert!(mail.body.contains("ripo://app/confirmer?token=abc"));
+        m.web_url = "https://ripo.test".into();
+        let mail = welcome(&m, "Léa", false, 0, Some("abc"));
+        assert!(mail
+            .body
+            .contains("https://ripo.test/app/confirmer?token=abc"));
+        assert!(
+            mail.body.contains("ripo://app/confirmer?token=abc"),
+            "lien direct en secours"
+        );
+        let prof = welcome(&m, "Paul", true, 0, Some("abc"));
+        assert!(prof.body.contains("https://ripo.test/confirmer?token=abc"));
+        assert!(!prof.body.contains("ripo://"));
     }
 
     #[test]

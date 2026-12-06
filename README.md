@@ -85,18 +85,31 @@ Rien n'est effacé : chaque passage garde ses dates (invité, arrivé, parti) et
 
 ## Emails
 
-Le backend envoie deux emails en SMTP : un email de bienvenue à la création d'un compte, et un email d'invitation quand un professeur ajoute une adresse à une classe (avec, si l'élève n'a pas encore de compte, le lien de téléchargement de l'app). Les réglages sont dans `backend/.env` (voir `backend/.env.example`) :
+Le backend envoie deux emails en SMTP : un email de confirmation à la création d'un compte, et un email d'invitation quand un professeur ajoute une adresse à une classe (avec, si l'élève n'a pas encore de compte, le lien de téléchargement de l'app). Les réglages sont dans `backend/.env` (voir `backend/.env.example`) :
 
 | Variable | Rôle |
 | --- | --- |
-| `SMTP_HOST` | serveur SMTP ; vide = aucun email envoyé |
+| `SMTP_HOST` | serveur SMTP ; vide = aucun email, et les comptes sont actifs tout de suite |
 | `SMTP_SECURITY` | `starttls` (défaut, port 587), `tls` (465) ou `none` (serveur de test local uniquement) |
 | `SMTP_PORT` | port, si différent du défaut |
 | `SMTP_USER`, `SMTP_PASSWORD` | identifiants, si le serveur en demande |
-| `SMTP_FROM` | expéditeur, par exemple `Ripo <no-reply@exemple.fr>` (obligatoire avec `SMTP_HOST`) |
-| `RIPO_WEB_URL`, `RIPO_APP_URL` | liens du site professeur et de l'APK, mis dans les emails |
+| `SMTP_FROM` | expéditeur, par exemple `Ripo <contact@exemple.fr>` ; le compte SMTP doit avoir le droit d'envoyer avec cette adresse |
+| `RIPO_WEB_URL` | adresse publique du site (le front, sans `/api`), par exemple `https://ripo.exemple.fr` ; obligatoire avec `SMTP_HOST` |
+| `RIPO_APP_URL` | lien de téléchargement de l'APK, mis dans les emails d'invitation |
 
-L'envoi se fait en tâche de fond : une panne du serveur mail ne bloque ni l'inscription ni l'invitation (l'erreur est écrite dans les logs du backend). Une même adresse ne reçoit pas plus d'un email d'invitation par classe et par 24 h, même si le professeur la retire et la réinvite, et un professeur fait partir au plus 300 emails d'invitation par jour (au-delà, l'invitation reste visible dans l'app, sans email).
+Pour vérifier la configuration : `cd backend && cargo run -- --test-email ton.adresse@exemple.fr` (affiche l'erreur SMTP exacte en cas d'échec).
+
+L'envoi se fait en tâche de fond : une panne du serveur mail ne bloque pas une invitation (l'erreur est écrite dans les logs du backend). Une même adresse ne reçoit pas plus d'un email d'invitation par classe et par 24 h, un professeur fait partir au plus 300 emails d'invitation par jour, et le serveur envoie au plus 200 emails de confirmation par heure.
+
+### Confirmation de l'adresse
+
+Avec les emails activés, un compte neuf reste inactif jusqu'à sa confirmation :
+
+1. l'email contient un lien vers le site : `RIPO_WEB_URL/app/confirmer?token=…` pour un élève (la page ouvre l'app avec `ripo://app/confirmer?token=…` ; le lien `ripo://` est aussi dans l'email), `RIPO_WEB_URL/confirmer?token=…` pour un professeur ;
+2. la page de confirmation (dans l'app ou sur le site) vérifie le lien et propose « Me connecter », avec l'adresse déjà remplie ;
+3. le compte s'active à cette connexion, avec le mot de passe.
+
+Le lien seul n'active rien : sinon, quelqu'un qui inscrirait l'adresse d'un autre avec son propre mot de passe récupérerait le compte dès que la victime clique. Le lien est à usage unique et valable 48 h ; « Renvoyer l'email » en envoie un nouveau (une fois par minute). S'inscrire de nouveau sur une adresse pas encore confirmée remplace le compte en attente.
 
 ## Ce que le serveur garantit
 

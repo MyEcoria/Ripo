@@ -547,6 +547,7 @@ mod tests {
                 badges: vec![],
                 subject: String::new(),
                 school: String::new(),
+                check: None,
             },
         );
         let mut c = class("a", "Français");

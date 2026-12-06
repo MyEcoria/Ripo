@@ -1,3 +1,4 @@
+mod account;
 mod ai;
 mod auth;
 mod classes;
@@ -41,6 +42,7 @@ fn seed(db: &mut Db) {
             String::new()
         },
         school: String::new(),
+        check: None,
     };
     let teacher = mk("Mme Martin", "prof@ripo.app", Role::Teacher);
     let student = mk("Léa", "eleve@ripo.app", Role::Student);
@@ -88,6 +90,22 @@ fn seed(db: &mut Db) {
 #[tokio::main]
 async fn main() {
     let _ = dotenvy::dotenv(); // charge backend/.env s'il existe
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--test-email") {
+        let Some(to) = args.get(2) else {
+            eprintln!("Usage : ripo-backend --test-email <adresse>");
+            std::process::exit(2);
+        };
+        let m = mail::Mailer::from_env();
+        match m.send_now(to, mail::test_mail(&m)).await {
+            Ok(()) => println!("Email de test accepté par le serveur SMTP."),
+            Err(e) => {
+                eprintln!("Échec de l'envoi : {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let path = std::env::var("RIPO_DATA").unwrap_or_else(|_| "data.json".into());
     let mut db = Db::load(&path);
     if seed_enabled() {
