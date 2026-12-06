@@ -70,6 +70,19 @@ Sans clé API : la lecture des photos est indisponible (l'élève peut saisir le
 
 Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de mouvement (gyroscope, accéléromètre ; jamais la caméra) que le téléphone est tenu en main et levé face à l'élève, et compte le temps passé hors de l'app. Le calcul se fait sur le téléphone : seul un résumé par manche (deux proportions et un temps) est envoyé. Il baisse l'indice de confiance et prévient le professeur. Si l'élève quitte l'app pendant un jeu, même un instant, le jeu est annulé (`POST /api/assignments/{id}/duel/abandon` ou `/api/hunts/{id}/abandon`) : l'XP de la tentative est retiré et il doit le recommencer, avec de nouvelles questions ou phrases tirées au sort. Sur Android, les captures et enregistrements d'écran de l'app sont bloqués (iOS ne permet pas de les empêcher).
 
+## Classes
+
+Un élève entre dans une classe uniquement sur invitation : le professeur ajoute son adresse, l'élève voit l'invitation dans l'onglet Devoirs de l'app et l'accepte ou la refuse. Il n'est que dans **une classe par matière** : accepter une autre classe de la même matière le fait quitter l'ancienne (changement de classe). Il peut être en même temps dans des classes de matières différentes. Seul le professeur peut retirer un élève.
+
+Rien n'est effacé : chaque passage garde ses dates (invité, arrivé, parti) et la classe d'où l'élève vient ou vers laquelle il part. Le professeur le voit dans la liste des élèves, et le travail d'un élève parti reste dans le suivi. Les jeux restent liés à l'élève et au devoir : changer de classe ne permet pas de les rejouer.
+
+| Route | Qui | Rôle |
+| --- | --- | --- |
+| `POST /api/classes/{id}/invite` | professeur | invite des adresses (200 élèves au plus par classe) |
+| `POST /api/classes/{id}/remove` | professeur | retire un élève ou annule son invitation |
+| `GET /api/invitations` | élève | invitations en attente, avec la classe qu'il quitterait |
+| `POST /api/classes/{id}/accept`, `/decline` | élève | accepte ou refuse |
+
 ## Ce que le serveur garantit
 
 - Les questions du duel n'arrivent qu'au départ de la manche, et le chrono est mesuré côté serveur.
@@ -78,7 +91,7 @@ Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de
 
 ## Hors périmètre du hackathon
 
-- Aucun email n'est envoyé : un élève rejoint sa classe en s'inscrivant avec l'adresse saisie par le professeur.
+- Aucun email n'est envoyé : l'élève retrouve l'invitation dans l'app en se connectant avec l'adresse saisie par le professeur.
 - Stockage en mémoire et fichier JSON, pas de base de données.
 
 ## Version

@@ -1,5 +1,6 @@
 mod ai;
 mod auth;
+mod classes;
 mod db;
 mod hunt;
 mod presence;
@@ -46,11 +47,12 @@ fn seed(db: &mut Db) {
         id: new_id(),
         name: "2de B".into(),
         teacher_id: teacher.id.clone(),
-        emails: vec![
-            student.email.clone(),
-            "camille@ripo.app".into(),
-            "noah@ripo.app".into(),
-        ],
+        subject: "Français".into(),
+        members: [student.email.as_str(), "camille@ripo.app", "noah@ripo.app"]
+            .iter()
+            .map(|e| Member::active(e, Some(now())))
+            .collect(),
+        emails: vec![],
     };
     let mk_a = |kind: &str, title: &str, instr: &str, due: &str| Assignment {
         id: new_id(),

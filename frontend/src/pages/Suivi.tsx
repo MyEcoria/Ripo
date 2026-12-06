@@ -74,7 +74,7 @@ export default function Suivi() {
             {d.students.map((e: any) => (
               <Fragment key={e.email}>
               <tr>
-                <td style={{ fontWeight: 700 }}>{e.name}</td><td>{e.copy}</td><td>{e.replies}</td><td>{e.recognized}</td>
+                <td style={{ fontWeight: 700 }}>{e.name}{e.left && <div className="muted" style={{ fontWeight: 400 }}>a quitté la classe</div>}</td><td>{e.copy}</td><td>{e.replies}</td><td>{e.recognized}</td>
                 <td>
                   <div className="col" style={{ gap: 6, minWidth: 150 }}>
                     <div className="row" style={{ alignItems: "baseline" }}>

@@ -76,7 +76,7 @@ export default function ProfClasse() {
           <div className="card violet o-prev" style={{ padding: 20 }}>
             <div className="small">Invitation · {user!.subject}</div>
             <div style={{ fontFamily: "Bricolage Grotesque", fontWeight: 700, fontSize: 23, lineHeight: 1.2, overflowWrap: "anywhere" }}>{user!.name} vous invite à rejoindre la classe {nomApercu}</div>
-            <div className="muted">Créez votre compte avec cette adresse email pour retrouver les devoirs de la classe. Si vous avez déjà un compte, vous rejoignez la classe automatiquement.</div>
+            <div className="muted">Installez l'app Ripo et connectez-vous avec cette adresse email : l'invitation vous attend dans l'onglet Devoirs. Acceptez-la pour rejoindre la classe.</div>
             <Link to="/inscription" className="btn flat" style={{ alignSelf: "flex-start", minHeight: 44, borderRadius: 12, background: "var(--yellow)" }}>Créer mon compte élève</Link>
           </div>
           <div className="err o-act" aria-live="polite">{message}</div>

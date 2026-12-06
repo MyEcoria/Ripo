@@ -127,14 +127,38 @@ mod tests {
     use super::*;
 
     fn p(hand: f32, facing: f32, hidden_ms: u32) -> Option<Presence> {
-        Some(Presence { hand: Some(hand), facing: Some(facing), hidden_ms })
+        Some(Presence {
+            hand: Some(hand),
+            facing: Some(facing),
+            hidden_ms,
+        })
     }
 
     #[test]
     fn clean_bounds_ratios_and_drops_invalid_values() {
-        let c = Presence { hand: Some(4.0), facing: Some(f32::NAN), hidden_ms: u32::MAX }.clean();
-        assert_eq!(c, Presence { hand: Some(1.0), facing: None, hidden_ms: 3_600_000 });
-        assert_eq!(Presence { hand: Some(-1.0), ..Default::default() }.clean().hand, Some(0.0));
+        let c = Presence {
+            hand: Some(4.0),
+            facing: Some(f32::NAN),
+            hidden_ms: u32::MAX,
+        }
+        .clean();
+        assert_eq!(
+            c,
+            Presence {
+                hand: Some(1.0),
+                facing: None,
+                hidden_ms: 3_600_000
+            }
+        );
+        assert_eq!(
+            Presence {
+                hand: Some(-1.0),
+                ..Default::default()
+            }
+            .clean()
+            .hand,
+            Some(0.0)
+        );
     }
 
     #[test]
@@ -143,13 +167,27 @@ mod tests {
         assert_eq!(p(1.0, 1.0, 5_000).unwrap().score(), Some(0.5));
         assert_eq!(p(1.0, 1.0, 1_000).unwrap().score(), Some(1.0));
         assert_eq!(Presence::default().score(), None);
-        assert_eq!(Presence { hidden_ms: 9_000, ..Default::default() }.score(), Some(0.5));
+        assert_eq!(
+            Presence {
+                hidden_ms: 9_000,
+                ..Default::default()
+            }
+            .score(),
+            Some(0.5)
+        );
     }
 
     #[test]
     fn phone_in_hand_facing_the_student_keeps_full_confidence() {
         let c = check(&[p(1.0, 1.0, 0), p(1.0, 1.0, 0)], 0);
-        assert_eq!(c, Check { factor: 1.0, note: None, percent: Some(100) });
+        assert_eq!(
+            c,
+            Check {
+                factor: 1.0,
+                note: None,
+                percent: Some(100)
+            }
+        );
     }
 
     #[test]
@@ -179,6 +217,13 @@ mod tests {
         let unverified = check(&[Some(Presence::default())], 0);
         assert_eq!(unverified.note, Some("Capteurs non vérifiés"));
         assert!((unverified.factor - UNVERIFIED).abs() < 1e-6);
-        assert_eq!(check(&[None, None], 0), Check { factor: 1.0, note: None, percent: None });
+        assert_eq!(
+            check(&[None, None], 0),
+            Check {
+                factor: 1.0,
+                note: None,
+                percent: None
+            }
+        );
     }
 }

@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets/feedback.dart';
+import '../widgets/invitation_card.dart';
 import '../widgets/neo_button.dart';
 import '../widgets/neo_card.dart';
 import '../widgets/ripo.dart';
@@ -22,7 +23,10 @@ class DevoirsScreen extends StatefulWidget {
 
 class _DevoirsScreenState extends State<DevoirsScreen> {
   List<Assignment>? _list;
+  List<Invitation> _invitations = const [];
   String _error = '';
+  String _notice = '';
+  bool _busy = false;
 
   @override
   void initState() {
@@ -33,13 +37,45 @@ class _DevoirsScreenState extends State<DevoirsScreen> {
   Future<void> _load() async {
     final session = SessionScope.of(context);
     try {
-      final results = await Future.wait([session.api.get('/assignments'), session.refresh()]);
+      final results = await Future.wait([
+        session.api.get('/assignments'),
+        session.api.get('/invitations'),
+        session.refresh(),
+      ]);
       final list = (results[0] as List).map((a) => Assignment.fromJson(a as Map<String, dynamic>)).toList();
-      if (mounted) setState(() => _list = list);
+      final invitations = (results[1] as List)
+          .map((i) => Invitation.fromJson(i as Map<String, dynamic>))
+          .toList();
+      if (mounted) {
+        setState(() {
+          _list = list;
+          _invitations = invitations;
+        });
+      }
     } catch (e) {
       await session.handleError(e);
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  /// Accepte ou refuse une invitation, puis recharge les devoirs.
+  Future<void> _answer(Invitation i, {required bool accept}) async {
+    final session = SessionScope.of(context);
+    setState(() => _busy = true);
+    try {
+      final r = await session.api.post('/classes/${i.classId}/${accept ? 'accept' : 'decline'}');
+      final left = accept ? (r as Map<String, dynamic>)['left'] as String? : null;
+      _notice = !accept
+          ? 'Invitation refusée.'
+          : left == null
+          ? 'Bienvenue dans la classe ${i.className} !'
+          : 'Tu as quitté la classe $left pour la classe ${i.className}.';
+      await _load();
+    } catch (e) {
+      await session.handleError(e);
+      _notice = e.toString();
+    }
+    if (mounted) setState(() => _busy = false);
   }
 
   /// Ouvre un écran puis recharge la liste au retour.
@@ -99,6 +135,19 @@ class _DevoirsScreenState extends State<DevoirsScreen> {
             ),
           ],
         ),
+        if (_notice.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Semantics(liveRegion: true, child: Text(_notice, style: Txt.body)),
+        ],
+        for (final i in _invitations) ...[
+          const SizedBox(height: 16),
+          InvitationCard(
+            invitation: i,
+            busy: _busy,
+            onAccept: () => _answer(i, accept: true),
+            onDecline: () => _answer(i, accept: false),
+          ),
+        ],
         const SizedBox(height: 20),
         const Text('Mes devoirs', style: Txt.title),
         const SizedBox(height: 12),

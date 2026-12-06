@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type Assignment, type ClassInfo } from "../api";
+import { api, inscrits, type Assignment, type ClassInfo } from "../api";
 import { useAuth } from "../auth";
 import { Loading, TeacherBar } from "../ui";
 
@@ -16,7 +16,7 @@ function devoirASuivre(devoirs: Assignment[], classId: string, today: string) {
 
 /** Ligne de résumé d'une classe : élèves et devoirs en cours. */
 function resume(c: ClassInfo, enCours: number) {
-  return `${plural(c.students.length, "élève")} · ${enCours ? plural(enCours, "devoir") + " en cours" : "aucun devoir en cours"}`;
+  return `${plural(inscrits(c).length, "élève")} · ${enCours ? plural(enCours, "devoir") + " en cours" : "aucun devoir en cours"}`;
 }
 
 /** Profil du professeur : présentation, liste de ses classes et accès au suivi. */
