@@ -1,10 +1,19 @@
 import type { ReactNode } from "react";
 import { Ripo } from "../ui";
 
-const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-/** Vrai si l'adresse a une forme valide (même règle que la maquette). */
-export const isEmail = (v: string) => validEmail.test(v.trim());
+/**
+ * Vrai si l'adresse a une forme valide : une partie locale, un seul « @ », un domaine
+ * avec un point, au moins deux caractères après le dernier point, et aucun espace.
+ * Pas d'expression régulière à retour arrière : temps linéaire même sur une très longue saisie.
+ */
+export function isEmail(v: string): boolean {
+  const s = v.trim();
+  if (/\s/.test(s)) return false;
+  const [local, domain, ...rest] = s.split("@");
+  if (rest.length > 0 || !local || !domain) return false;
+  const dot = domain.lastIndexOf(".");
+  return dot > 0 && domain.length - dot - 1 >= 2;
+}
 
 /** Colonne centrée commune à Connexion et Inscription : logo, titre + Ripo, carte blanche. */
 export function AuthFrame({ title, children, footer }: { title: string; children: ReactNode; footer: ReactNode }) {

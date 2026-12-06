@@ -41,7 +41,7 @@ export default function Suivi() {
   useEffect(() => {
     api(`/assignments/${id}/tracking`).then(setD).catch((e) => setError(e.message));
   }, [id]);
-  useEffect(() => { api<Assignment[]>("/assignments").then(setDevoirs); }, []);
+  useEffect(() => { api<Assignment[]>("/assignments").then(setDevoirs).catch((e) => setError(e.message)); }, []);
   if (error) return <div className="desk"><TeacherBar /><div className="err">{error}</div><Link to="/prof">Retour</Link></div>;
   if (!d) return <Loading />;
   const s = d.stats;

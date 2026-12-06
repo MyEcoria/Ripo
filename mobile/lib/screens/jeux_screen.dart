@@ -48,7 +48,7 @@ class _JeuxScreenState extends State<JeuxScreen> {
   /// Ouvre un écran puis recharge l'avancement au retour.
   Future<void> _open(Widget screen) async {
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
-    if (mounted) _load();
+    if (mounted) await _load();
   }
 
   @override
