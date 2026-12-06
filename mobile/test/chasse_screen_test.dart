@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:ripo_eleve/screens/chasse_screen.dart';
@@ -32,6 +33,10 @@ void main() {
   late DateTime clock;
   late int abandons;
   late int starts;
+  late int nexts;
+
+  /// Retient les réponses du serveur pour simuler un réseau lent (null = réponse immédiate).
+  Completer<void>? gate;
 
   Future<http.Response> server(http.Request r, {int duelDone = 2}) async {
     final path = r.url.path;
@@ -45,9 +50,12 @@ void main() {
     }
     if (path.endsWith('/status')) return ok(status(duelDone: duelDone));
     if (path.endsWith('/next')) {
+      nexts++;
+      await gate?.future;
       return ok({'index': 1, 'total': 2, 'sentence': 'Il fait beau.', 'seconds': 10});
     }
     if (path.endsWith('/answer')) {
+      await gate?.future;
       answers.add(jsonDecode(r.body) as Map<String, dynamic>);
       return ok({
         'correct': true,
@@ -64,6 +72,8 @@ void main() {
     answers = [];
     abandons = 0;
     starts = 0;
+    nexts = 0;
+    gate = null;
     clock = DateTime(2026, 1, 1, 12);
   });
 
@@ -97,6 +107,29 @@ void main() {
     expect(find.text('Tu connais bien ta copie : badge Œil de lynx !'), findsOneWidget);
     expect(find.text('Ouvrir mon coffre'), findsOneWidget);
     expect(find.text('Retour à la salle de jeux'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('réseau lent : roue sur le choix fait, l’autre bouton bloqué, un seul envoi', (tester) async {
+    await open(tester);
+    gate = Completer<void>();
+    await tester.tap(find.text('Commencer'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(find.text('Commencer'), warnIfMissed: false);
+    gate!.complete();
+    await settle(tester);
+    expect(nexts, 1);
+
+    gate = Completer<void>();
+    await tester.tap(find.text('Ce n’est pas la mienne'));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Ce n’est pas la mienne, envoi en cours'), findsOneWidget);
+    await tester.tap(find.text('C’est ma phrase'), warnIfMissed: false);
+    await tester.pump();
+    gate!.complete();
+    await settle(tester);
+    expect(answers.single['mine'], false);
     await close(tester);
   });
 

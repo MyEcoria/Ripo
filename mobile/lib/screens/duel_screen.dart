@@ -49,6 +49,10 @@ class _DuelScreenState extends State<DuelScreen> {
   _Phase _phase = _Phase.load;
   bool _oral = false;
   bool _listening = false;
+
+  /// Requête du bouton principal en cours (« Lancer la manche », « Envoyer ma réplique ») :
+  /// le bouton affiche une roue et un second appui est ignoré.
+  bool _busy = false;
   String _allowed = 'Au choix';
   String _kind = '';
   String _title = '';
@@ -142,7 +146,11 @@ class _DuelScreenState extends State<DuelScreen> {
   }
 
   Future<void> _start() async {
-    setState(() => _error = '');
+    if (_busy) return;
+    setState(() {
+      _error = '';
+      _busy = true;
+    });
     try {
       final api = SessionScope.of(context).api;
       // La permission micro se demande avant la mesure, pas pendant la manche.
@@ -170,6 +178,8 @@ class _DuelScreenState extends State<DuelScreen> {
       });
     } catch (e) {
       await _fail(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -194,6 +204,7 @@ class _DuelScreenState extends State<DuelScreen> {
   }
 
   Future<void> _send() async {
+    if (_busy) return;
     if (_text.text.trim().isEmpty) {
       return setState(
         () => _message = _oral
@@ -201,6 +212,10 @@ class _DuelScreenState extends State<DuelScreen> {
             : 'Écris ta réplique avant d’envoyer.',
       );
     }
+    setState(() {
+      _busy = true;
+      _message = '';
+    });
     if (_listening) await _dictation.stop();
     if (!mounted) return;
     try {
@@ -222,6 +237,8 @@ class _DuelScreenState extends State<DuelScreen> {
     } catch (e) {
       await SessionScope.of(context).handleError(e);
       if (mounted) setState(() => _message = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -290,7 +307,7 @@ class _DuelScreenState extends State<DuelScreen> {
     ),
     const Center(child: Pill('+ 50 XP à gagner')),
     ErrorText(_error),
-    NeoButton.primary(label: 'Lancer la manche', onPressed: _start),
+    NeoButton.primary(label: 'Lancer la manche', onPressed: _start, loading: _busy),
   ]);
 
   Widget _play() => SingleChildScrollView(
@@ -316,7 +333,7 @@ class _DuelScreenState extends State<DuelScreen> {
         if (_allowed == 'Au choix') _tabs(),
         _oral ? _micCard() : _field(),
         ErrorText(_message.isNotEmpty ? _message : (_left == 0 ? 'Temps écoulé, envoie ce que tu as.' : '')),
-        NeoButton.primary(label: 'Envoyer ma réplique', onPressed: _send),
+        NeoButton.primary(label: 'Envoyer ma réplique', onPressed: _send, loading: _busy),
       ],
     ),
   );

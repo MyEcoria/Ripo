@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:ripo_eleve/screens/duel_screen.dart';
@@ -44,11 +45,19 @@ void main() {
   late Map<String, dynamic> statusBody;
   late int abandons;
   late int abandonFailures;
+  late int starts;
+
+  /// Retient les réponses du serveur pour simuler un réseau lent (null = réponse immédiate).
+  Completer<void>? gate;
 
   Future<http.Response> server(http.Request r) async {
     final path = r.url.path;
     if (path.endsWith('/status')) return ok(statusBody);
-    if (path.endsWith('/duel/start')) return ok(startBody);
+    if (path.endsWith('/duel/start')) {
+      starts++;
+      await gate?.future;
+      return ok(startBody);
+    }
     if (path.endsWith('/duel/abandon')) {
       abandons++;
       if (abandonFailures > 0) {
@@ -58,6 +67,7 @@ void main() {
       return ok({'cancelled': true});
     }
     if (path.endsWith('/duel/answer')) {
+      await gate?.future;
       answers.add(jsonDecode(r.body) as Map<String, dynamic>);
       return ok({'done': answers.length >= 2, 'gained': 50, 'xp': 50});
     }
@@ -66,6 +76,8 @@ void main() {
 
   setUp(() {
     answers = [];
+    starts = 0;
+    gate = null;
     abandons = 0;
     abandonFailures = 0;
     clock = DateTime(2026, 1, 1, 12);
@@ -109,6 +121,32 @@ void main() {
     clock = clock.add(const Duration(seconds: 2));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('0:40'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('réseau lent : roue sur le bouton, second appui ignoré', (tester) async {
+    await open(tester);
+    gate = Completer<void>();
+    await tester.tap(find.text('Lancer la manche'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(find.text('Lancer la manche'), warnIfMissed: false);
+    gate!.complete();
+    await settle(tester);
+    expect(starts, 1);
+    expect(find.text('Pourquoi le vent ?'), findsOneWidget);
+
+    await tester.enterText(find.byType(EditableText), 'Parce que la pression change.');
+    gate = Completer<void>();
+    await tester.tap(find.text('Envoyer ma réplique'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(find.text('Envoyer ma réplique'), warnIfMissed: false);
+    await tester.pump();
+    gate!.complete();
+    await settle(tester);
+    expect(answers, hasLength(1));
+    expect(find.text('Manche 2 sur 2'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
