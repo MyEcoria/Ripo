@@ -2,6 +2,7 @@ mod account;
 mod ai;
 mod auth;
 mod classes;
+mod cors;
 mod db;
 mod hunt;
 mod mail;
@@ -11,7 +12,6 @@ mod routes;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::DefaultBodyLimit;
-use tower_http::cors::CorsLayer;
 
 use auth::hash_password;
 use db::*;
@@ -137,7 +137,7 @@ async fn main() {
         path: Arc::new(path),
     };
     let app = routes::router(state)
-        .layer(CorsLayer::permissive())
+        .layer(cors::layer_from_env())
         .layer(DefaultBodyLimit::max(30 * 1024 * 1024));
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
