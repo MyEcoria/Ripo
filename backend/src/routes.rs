@@ -209,8 +209,17 @@ async fn register(State(st): State<AppState>, Json(b): Json<RegisterBody>) -> Ap
     let token = new_id();
     db.sessions.insert(token.clone(), user.id.clone());
     let view = user_view(&user);
+    let invitations = db
+        .classes
+        .iter()
+        .filter(|c| c.status_of(&user.email) == Some(MemberStatus::Invited))
+        .count();
+    let welcome = crate::mail::welcome(&st.mail, &first, user.role == Role::Teacher, invitations);
+    let to = user.email.clone();
     db.users.insert(user.id.clone(), user);
     save(&st, &db);
+    drop(db);
+    st.mail.send(&to, welcome);
     Ok(Json(json!({ "token": token, "user": view })))
 }
 

@@ -3,6 +3,7 @@ mod auth;
 mod classes;
 mod db;
 mod hunt;
+mod mail;
 mod presence;
 mod routes;
 
@@ -102,9 +103,19 @@ async fn main() {
             "désactivée (mode repli local)".to_string()
         }
     );
+    let mail = mail::Mailer::from_env();
+    println!(
+        "Emails : {}",
+        if mail.enabled() {
+            "activés (SMTP)"
+        } else {
+            "désactivés (SMTP_HOST vide)"
+        }
+    );
     let state = AppState {
         db: Arc::new(Mutex::new(db)),
         ai: Arc::new(ai),
+        mail: Arc::new(mail),
         path: Arc::new(path),
     };
     let app = routes::router(state)

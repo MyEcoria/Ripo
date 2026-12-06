@@ -125,7 +125,7 @@ export default function ProfEleves() {
                 onKeyDown={(e) => e.key === "Enter" && ajouter()} placeholder="prenom.nom@exemple.fr" />
               <button className="btn" style={{ background: "var(--yellow)", minHeight: 46 }} onClick={ajouter} disabled={envoi}>Ajouter</button>
             </div>
-            <div className="muted">Vous pouvez coller plusieurs adresses d'un coup, séparées par une virgule ou un espace. L'élève reçoit l'invitation dans l'app et l'accepte pour rejoindre la classe.</div>
+            <div className="muted">Vous pouvez coller plusieurs adresses d'un coup, séparées par une virgule ou un espace. L'élève reçoit un email d'invitation et l'accepte dans l'app pour rejoindre la classe.</div>
             <div className="err" aria-live="polite">{erreur}</div>
             {message && <div style={{ fontWeight: 700 }} aria-live="polite">{message}</div>}
           </div>

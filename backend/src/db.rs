@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::ai::Ai;
+use crate::mail::Mailer;
 use crate::presence::Presence;
 
 pub const XP_PER_LEVEL: u32 = 500;
@@ -270,6 +271,7 @@ pub struct Db {
 pub struct AppState {
     pub db: Arc<Mutex<Db>>,
     pub ai: Arc<Ai>,
+    pub mail: Arc<Mailer>,
     pub path: Arc<String>,
 }
 

@@ -83,6 +83,21 @@ Rien n'est effacé : chaque passage garde ses dates (invité, arrivé, parti) et
 | `GET /api/invitations` | élève | invitations en attente, avec la classe qu'il quitterait |
 | `POST /api/classes/{id}/accept`, `/decline` | élève | accepte ou refuse |
 
+## Emails
+
+Le backend envoie deux emails en SMTP : un email de bienvenue à la création d'un compte, et un email d'invitation quand un professeur ajoute une adresse à une classe (avec, si l'élève n'a pas encore de compte, le lien de téléchargement de l'app). Les réglages sont dans `backend/.env` (voir `backend/.env.example`) :
+
+| Variable | Rôle |
+| --- | --- |
+| `SMTP_HOST` | serveur SMTP ; vide = aucun email envoyé |
+| `SMTP_SECURITY` | `starttls` (défaut, port 587), `tls` (465) ou `none` (serveur de test local uniquement) |
+| `SMTP_PORT` | port, si différent du défaut |
+| `SMTP_USER`, `SMTP_PASSWORD` | identifiants, si le serveur en demande |
+| `SMTP_FROM` | expéditeur, par exemple `Ripo <no-reply@exemple.fr>` (obligatoire avec `SMTP_HOST`) |
+| `RIPO_WEB_URL`, `RIPO_APP_URL` | liens du site professeur et de l'APK, mis dans les emails |
+
+L'envoi se fait en tâche de fond : une panne du serveur mail ne bloque ni l'inscription ni l'invitation (l'erreur est écrite dans les logs du backend). Une même adresse ne reçoit pas plus d'un email d'invitation par classe et par 24 h, même si le professeur la retire et la réinvite, et un professeur fait partir au plus 300 emails d'invitation par jour (au-delà, l'invitation reste visible dans l'app, sans email).
+
 ## Ce que le serveur garantit
 
 - Les questions du duel n'arrivent qu'au départ de la manche, et le chrono est mesuré côté serveur.
@@ -91,7 +106,6 @@ Rien n'est effacé : chaque passage garde ses dates (invité, arrivé, parti) et
 
 ## Hors périmètre du hackathon
 
-- Aucun email n'est envoyé : l'élève retrouve l'invitation dans l'app en se connectant avec l'adresse saisie par le professeur.
 - Stockage en mémoire et fichier JSON, pas de base de données.
 
 ## Version

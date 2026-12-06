@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::auth::{ApiError, Auth};
 use crate::db::*;
+use crate::mail::{class_invitation, Mail, Mailer};
 use crate::routes::{check_len, parse_emails, save, ApiResult, MAX_NAME};
 
 /// Élèves invités ou inscrits au plus dans une classe.
@@ -46,12 +47,12 @@ fn declines(c: &Class, email: &str) -> usize {
 /// Après [`MAX_DECLINES`] refus, l'élève n'est plus réinvité (pas d'invitations en boucle).
 ///
 /// ## Returns
-/// Le nombre d'invitations envoyées.
+/// Les adresses nouvellement invitées.
 ///
 /// ## Raises
 /// `400` si la classe dépasserait [`MAX_CLASS_SIZE`] élèves ou [`MAX_STINTS`] passages,
 /// ou si l'élève a déjà refusé [`MAX_DECLINES`] fois.
-pub fn invite_emails(c: &mut Class, emails: &[String], at: u64) -> Result<usize, ApiError> {
+pub fn invite_emails(c: &mut Class, emails: &[String], at: u64) -> Result<Vec<String>, ApiError> {
     let mut new: Vec<&String> = vec![];
     for e in emails {
         if !new.contains(&e) && !c.status_of(e).is_some_and(is_open) {
@@ -77,7 +78,66 @@ pub fn invite_emails(c: &mut Class, emails: &[String], at: u64) -> Result<usize,
     for e in &new {
         c.members.push(Member::invited(e, at));
     }
-    Ok(new.len())
+    Ok(new.into_iter().cloned().collect())
+}
+
+/// Délai avant de renvoyer un email d'invitation à la même adresse pour la même classe.
+const MAIL_COOLDOWN_SECS: u64 = 86_400;
+
+/// # Un email d'invitation est-il déjà parti récemment ? (passages précédents de l'adresse)
+///
+/// Évite qu'inviter, annuler et réinviter en boucle serve à inonder une boîte mail.
+fn recently_emailed(c: &Class, email: &str, at: u64) -> bool {
+    c.members
+        .iter()
+        .rev()
+        .filter(|m| m.email == email)
+        .skip(1)
+        .any(|m| at.saturating_sub(m.invited_at) < MAIL_COOLDOWN_SECS)
+}
+
+/// # Prépare les emails d'invitation (à envoyer une fois le verrou relâché)
+fn invitation_mails(
+    db: &Db,
+    c: &Class,
+    emails: &[String],
+    at: u64,
+    mailer: &Mailer,
+) -> Vec<(String, Mail)> {
+    let teacher = db
+        .users
+        .get(&c.teacher_id)
+        .map(|t| t.name.as_str())
+        .unwrap_or("Ton professeur");
+    let fresh: Vec<&String> = emails
+        .iter()
+        .filter(|e| !recently_emailed(c, e, at))
+        .collect();
+    let allowed = mailer.reserve(&c.teacher_id, fresh.len(), at / 86_400);
+    if allowed < fresh.len() {
+        eprintln!(
+            "Quota d'emails atteint pour un professeur : {} invitation(s) sans email.",
+            fresh.len() - allowed
+        );
+    }
+    fresh
+        .into_iter()
+        .take(allowed)
+        .map(|e| {
+            let has_account = db.user_by_email(e).is_some();
+            (
+                e.clone(),
+                class_invitation(mailer, teacher, &c.name, &c.subject, has_account),
+            )
+        })
+        .collect()
+}
+
+/// # Envoie les emails préparés
+fn send_all(st: &AppState, mails: Vec<(String, Mail)>) {
+    for (to, mail) in mails {
+        st.mail.send(&to, mail);
+    }
 }
 
 /// # L'élève accepte une invitation
@@ -237,11 +297,15 @@ pub async fn create_class(
         members: vec![],
         emails: vec![],
     };
-    invite_emails(&mut class, &emails, now())?;
+    let at = now();
+    let invited = invite_emails(&mut class, &emails, at)?;
     let mut db = st.db.lock().unwrap();
     let v = class_view(&db, &class);
+    let mails = invitation_mails(&db, &class, &invited, at, &st.mail);
     db.classes.push(class);
     save(&st, &db);
+    drop(db);
+    send_all(&st, mails);
     Ok(Json(v))
 }
 
@@ -268,9 +332,13 @@ pub async fn invite(
     let emails = parse_emails(&b.emails)?;
     let mut db = st.db.lock().unwrap();
     let pos = own_class(&db, &u, &id)?;
-    invite_emails(&mut db.classes[pos], &emails, now())?;
+    let at = now();
+    let invited = invite_emails(&mut db.classes[pos], &emails, at)?;
     let v = class_view(&db, &db.classes[pos]);
+    let mails = invitation_mails(&db, &db.classes[pos], &invited, at, &st.mail);
     save(&st, &db);
+    drop(db);
+    send_all(&st, mails);
     Ok(Json(v))
 }
 
@@ -442,7 +510,9 @@ mod tests {
         assert_eq!(db.classes[0].status_of(LEA), Some(MemberStatus::Declined));
         assert!(accept(&mut db, "a", LEA, 3).is_err());
         assert_eq!(
-            invite_emails(&mut db.classes[0], &[LEA.into()], 4).unwrap(),
+            invite_emails(&mut db.classes[0], &[LEA.into()], 4)
+                .unwrap()
+                .len(),
             1
         );
         assert_eq!(db.classes[0].members.len(), 2, "l'ancien passage est gardé");
@@ -493,15 +563,39 @@ mod tests {
     }
 
     #[test]
+    fn invitation_email_not_resent_within_a_day() {
+        let mut c = class("a", "Français");
+        invite_emails(&mut c, &[LEA.into()], 1_000).unwrap();
+        assert!(
+            !recently_emailed(&c, LEA, 1_000),
+            "première invitation : email envoyé"
+        );
+        remove(&mut c, LEA, 1_001).unwrap();
+        invite_emails(&mut c, &[LEA.into()], 1_002).unwrap();
+        assert!(recently_emailed(&c, LEA, 1_002));
+        assert!(!recently_emailed(&c, LEA, 1_000 + MAIL_COOLDOWN_SECS));
+        let mails = invitation_mails(
+            &db_with(vec![]),
+            &c,
+            &[LEA.into()],
+            1_002,
+            &Mailer::disabled(),
+        );
+        assert!(mails.is_empty());
+    }
+
+    #[test]
     fn inviting_twice_does_nothing() {
         let mut c = class("a", "Français");
         assert_eq!(
-            invite_emails(&mut c, &[LEA.into(), LEA.into()], 1).unwrap(),
+            invite_emails(&mut c, &[LEA.into(), LEA.into()], 1)
+                .unwrap()
+                .len(),
             1
         );
-        assert_eq!(invite_emails(&mut c, &[LEA.into()], 2).unwrap(), 0);
+        assert!(invite_emails(&mut c, &[LEA.into()], 2).unwrap().is_empty());
         c.current_mut(LEA).unwrap().status = MemberStatus::Active;
-        assert_eq!(invite_emails(&mut c, &[LEA.into()], 3).unwrap(), 0);
+        assert!(invite_emails(&mut c, &[LEA.into()], 3).unwrap().is_empty());
         assert_eq!(c.members.len(), 1);
     }
 
