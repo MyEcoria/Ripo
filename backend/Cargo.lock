@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "ripo-backend"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "argon2",
  "axum",
