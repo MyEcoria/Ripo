@@ -80,3 +80,7 @@ Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de
 
 - Aucun email n'est envoyé : un élève rejoint sa classe en s'inscrivant avec l'adresse saisie par le professeur.
 - Stockage en mémoire et fichier JSON, pas de base de données.
+
+## Contribuer
+
+Les commits vont sur `dev`, puis une pull request `dev → main`. Chaque merge sur `main` construit l'APK et publie une release GitHub : voir [CONTRIBUTING.md](CONTRIBUTING.md).
