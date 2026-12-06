@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { post } from "../api";
 import { useAuth } from "../auth";
 import { TeacherBar } from "../ui";
-import { isEmail } from "./AuthParts";
+import { nouvellesAdresses } from "../emails";
 
 export default function ProfClasse() {
   const { user } = useAuth();
@@ -15,13 +15,9 @@ export default function ProfClasse() {
   const [classeId, setClasseId] = useState<string | null>(null);
 
   const ajouter = async () => {
-    const mots = saisie.split(/[\s,;]+/).filter(Boolean);
-    if (!mots.length) return setErreur("Écrivez l’adresse email d’un élève.");
-    const mauvais = mots.find((m) => !isEmail(m));
-    if (mauvais) return setErreur("Adresse non valide : " + mauvais);
-    const connus = emails.map((m) => m.toLowerCase());
-    const neufs = mots.filter((m, i) => !connus.includes(m.toLowerCase()) && mots.findIndex((x) => x.toLowerCase() === m.toLowerCase()) === i);
-    if (!neufs.length) return setErreur("Cet élève est déjà dans la liste.");
+    const r = nouvellesAdresses(saisie, emails);
+    if ("erreur" in r) return setErreur(r.erreur);
+    const neufs = r.neufs;
     if (classeId) {
       try { await post(`/classes/${classeId}/invite`, { emails: neufs }); } catch (e) { return setErreur((e as Error).message); }
     }

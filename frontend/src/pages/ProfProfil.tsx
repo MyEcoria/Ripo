@@ -61,6 +61,7 @@ export default function ProfProfil() {
             <div key={c.id} className="class-card">
               <div className="name">{c.name}</div>
               <div style={{ fontSize: 15 }}>{resume(c, enCours)}</div>
+              <Link to={`/prof/classe/${c.id}`}>{c.students.length ? "Voir et ajouter des élèves" : "Ajouter des élèves"}</Link>
               {suivi ? <Link to={`/prof/suivi/${suivi.id}`}>Voir le suivi</Link> : <Link to="/prof/devoir">Donner un devoir à cette classe</Link>}
             </div>
           );

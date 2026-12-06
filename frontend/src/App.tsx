@@ -8,6 +8,7 @@ import ProfProfil from "./pages/ProfProfil";
 import ProfMonProfil from "./pages/ProfMonProfil";
 import ProfDevoir from "./pages/ProfDevoir";
 import ProfClasse from "./pages/ProfClasse";
+import ProfEleves from "./pages/ProfEleves";
 import Suivi from "./pages/Suivi";
 import EleveMobile from "./pages/EleveMobile";
 
@@ -39,6 +40,7 @@ export default function App() {
       <Route path="/prof/profil" element={t(<ProfMonProfil />)} />
       <Route path="/prof/devoir" element={t(<ProfDevoir />)} />
       <Route path="/prof/classe" element={t(<ProfClasse />)} />
+      <Route path="/prof/classe/:id" element={t(<ProfEleves />)} />
       <Route path="/prof/suivi/:id" element={t(<Suivi />)} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
