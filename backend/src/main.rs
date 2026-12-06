@@ -112,6 +112,6 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
         .await
         .unwrap();
-    println!("API sur http://localhost:{port}");
+    println!("API Ripo v{} sur http://localhost:{port}", routes::VERSION);
     axum::serve(listener, app).await.unwrap();
 }

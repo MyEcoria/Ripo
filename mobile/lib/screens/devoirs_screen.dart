@@ -45,7 +45,7 @@ class _DevoirsScreenState extends State<DevoirsScreen> {
   /// Ouvre un écran puis recharge la liste au retour.
   Future<void> _open(Widget screen) async {
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
-    if (mounted) _load();
+    if (mounted) await _load();
   }
 
   @override

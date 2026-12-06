@@ -17,7 +17,7 @@ export default function Connexion() {
     if (!password) return setError("Écrivez votre mot de passe.");
     try {
       await login(email.trim(), password);
-      nav("/prof");
+      void nav("/prof");
     } catch (err) {
       setError((err as Error).message);
     }

@@ -66,7 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    if (getToken()) refresh().finally(() => setLoading(false));
+    if (getToken()) void refresh().finally(() => setLoading(false));
   }, []);
 
   /** Ouvre la session ; un compte élève est refusé sans rien garder. */

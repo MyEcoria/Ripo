@@ -34,7 +34,7 @@ export default function Inscription() {
         first_name: prenom.trim(), last_name: nom.trim(), email: email.trim(), password, role: "teacher",
         subject: matiere.trim(), school: etablissement.trim(),
       });
-      nav("/prof");
+      void nav("/prof");
     } catch (err) {
       setError((err as Error).message);
     }
