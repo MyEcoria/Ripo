@@ -45,6 +45,12 @@ class _ChasseScreenState extends State<ChasseScreen> {
   HuntAnswer? _result;
   int _left = huntSeconds;
   bool _sending = false;
+
+  /// Réponse choisie pendant l'envoi : son bouton affiche une roue.
+  bool? _choice;
+
+  /// Phrase suivante demandée (« Commencer », « Phrase suivante ») : roue, appuis ignorés.
+  bool _loadingNext = false;
   bool _sent = false;
   bool _duelDone = false;
   String _error = '';
@@ -133,7 +139,11 @@ class _ChasseScreenState extends State<ChasseScreen> {
   }
 
   Future<void> _nextRound(String huntId) async {
-    setState(() => _error = '');
+    if (_loadingNext) return;
+    setState(() {
+      _error = '';
+      _loadingNext = true;
+    });
     _guard.active = true;
     try {
       final api = SessionScope.of(context).api;
@@ -152,6 +162,8 @@ class _ChasseScreenState extends State<ChasseScreen> {
       });
     } catch (e) {
       await _fail(e);
+    } finally {
+      if (mounted) setState(() => _loadingNext = false);
     }
   }
 
@@ -167,7 +179,10 @@ class _ChasseScreenState extends State<ChasseScreen> {
     final s = _state;
     if (s == null || _sent) return;
     _sent = true;
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _choice = mine;
+    });
     final api = SessionScope.of(context).api;
     try {
       final body = {'mine': mine, 'presence': _presence.report().toJson()};
@@ -227,7 +242,7 @@ class _ChasseScreenState extends State<ChasseScreen> {
     ),
     Center(child: Pill('${s.total} phrases à juger')),
     ErrorText(_error),
-    NeoButton.primary(label: 'Commencer', onPressed: () => _nextRound(s.id)),
+    NeoButton.primary(label: 'Commencer', onPressed: () => _nextRound(s.id), loading: _loadingNext),
   ]);
 
   Widget _play(HuntRound r) => GamePage(
@@ -264,8 +279,18 @@ class _ChasseScreenState extends State<ChasseScreen> {
             ),
           ),
           ErrorText(_error),
-          NeoButton.primary(label: 'C’est ma phrase', onPressed: _sending ? null : () => _answer(true)),
-          NeoButton(label: 'Ce n’est pas la mienne', onPressed: _sending ? null : () => _answer(false)),
+          NeoButton.primary(
+            label: 'C’est ma phrase',
+            onPressed: _sending ? null : () => _answer(true),
+            loading: _sending && _choice == true,
+          ),
+          NeoButton(
+            label: 'Ce n’est pas la mienne',
+            onPressed: _sending ? null : () => _answer(false),
+            loading: _sending && _choice == false,
+          ),
+          if (_sending && _choice == null)
+            const Text('Temps écoulé, envoi…', textAlign: TextAlign.center, style: Txt.small),
         ],
       ),
     ),
@@ -290,6 +315,7 @@ class _ChasseScreenState extends State<ChasseScreen> {
       NeoButton.primary(
         label: s.finished ? 'Voir mon score' : 'Phrase suivante',
         onPressed: () => s.finished ? setState(() => _phase = _Phase.end) : _nextRound(s.id),
+        loading: _loadingNext,
       ),
       ErrorText(_error),
     ]);
