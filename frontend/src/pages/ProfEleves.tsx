@@ -97,7 +97,7 @@ export default function ProfEleves() {
     const question = s.status === "active"
       ? `Retirer ${qui} de la classe ? Il ne verra plus les devoirs. Son travail déjà rendu reste dans le suivi.`
       : `Annuler l’invitation de ${qui} ?`;
-    if (window.confirm(question)) envoyer("remove", { email: s.email }, s.status === "active" ? `${qui} a été retiré de la classe.` : "Invitation annulée.");
+    if (window.confirm(question)) void envoyer("remove", { email: s.email }, s.status === "active" ? `${qui} a été retiré de la classe.` : "Invitation annulée.");
   };
 
   const reinviter = (s: ClassMember) =>

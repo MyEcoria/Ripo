@@ -24,7 +24,9 @@ cp backend/.env.example backend/.env   # optionnel : clé API et modèles
 docker compose up --build
 ```
 
-L'app est sur http://localhost:3000 (changer avec `WEB_PORT`). Deux conteneurs : `backend` (Rust, données dans le volume `ripo-data`) et `frontend` (nginx, qui sert React et relaie `/api` vers le backend).
+L'app est sur http://localhost:3000 (changer avec `WEB_PORT`). Deux conteneurs : `backend` (Rust, données dans le volume `ripo-data`) et `frontend` (nginx sans privilèges, qui sert React et relaie `/api` vers le backend). Les deux tournent sans droits root, sans capacités Linux et avec une sonde de santé. `WEB_BIND=127.0.0.1` limite le site à la machine (derrière un proxy HTTPS par exemple).
+
+> Volume créé par une ancienne version (backend en root) : `docker compose run --rm --user root --entrypoint chown backend -R ripo:ripo /data`, ou supprimer le volume si les données ne comptent pas.
 
 ## Lancer en local
 
@@ -63,6 +65,7 @@ Comptes de démonstration, créés au premier démarrage seulement si `SEED_DEMO
 | `ANTHROPIC_MODEL_OCR`, `_DUEL`, `_HUNT` | Modèle de la lecture des photos, du duel, de « Qui a écrit ça ? » (sinon `ANTHROPIC_MODEL`) | `ANTHROPIC_MODEL` |
 | `PORT` | Port de l'API | `8080` |
 | `RIPO_DATA` | Fichier de sauvegarde | `data.json` |
+| `RIPO_CORS_ORIGINS` | Origines autorisées à appeler l'API depuis un navigateur, séparées par des virgules (inutile avec Docker : le site passe par nginx) | aucune |
 
 Sans clé API : la lecture des photos est indisponible (l'élève peut saisir le texte à la main), et le duel et « Qui a écrit ça ? » utilisent des questions et des imitations (synonymes, propositions inversées) générées localement à partir de la copie.
 

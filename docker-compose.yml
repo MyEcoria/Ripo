@@ -8,16 +8,42 @@ services:
       PORT: 8080
       RIPO_DATA: /data/data.json
     volumes:
-      - ripo-data:/data
+      - ripo-data:/data   # monté par le seul backend
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /api/health HTTP/1.0\\r\\n\\r\\n' >&3; head -n1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
   frontend:
     build: ./frontend
     ports:
-      - "${WEB_PORT:-3000}:80"
+      # WEB_BIND=127.0.0.1 pour n'ouvrir le site qu'à cette machine (derrière un proxy par exemple).
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-3000}:8080"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
 
 volumes:
   ripo-data:
