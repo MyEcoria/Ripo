@@ -12,6 +12,7 @@
     h1 { font-size: clamp(1.8rem, 5vw, 2.8rem); margin: 0 0 .5rem; }
     p { font-size: 1.1rem; margin: 0 0 1.5rem; }
     video { width: 100%; border-radius: 16px; box-shadow: 0 10px 40px #1d1b3a33; background: #000; }
+    .note { font-size: .95rem; opacity: .8; margin-top: 1rem; }
     a { color: #5b4bdb; }
     @media (prefers-color-scheme: dark) { body { background: #16152b; color: #eeedff; } a { color: #a99cff; } }
   </style>
@@ -21,7 +22,16 @@
     <h1>Ripo · Défi puis réplique</h1>
     <p>L'élève photographie sa copie, puis prouve qu'il l'a écrite en jouant.</p>
     <video src="brag.mp4" controls playsinline preload="metadata"></video>
+    <p class="note">Vitesse ralentie (×0,5) pour lire le texte ; elle se change dans le menu du lecteur (⋮).</p>
     <p><a href="https://github.com/MyEcoria/Ripo">Voir le code sur GitHub</a></p>
   </main>
+  <script>
+    // Ralentit la vidéo pour laisser le temps de lire le texte.
+    const video = document.querySelector("video");
+    const SPEED = 0.5;
+    video.defaultPlaybackRate = SPEED;
+    video.playbackRate = SPEED;
+    video.addEventListener("loadedmetadata", () => { video.playbackRate = SPEED; });
+  </script>
 </body>
 </html>
