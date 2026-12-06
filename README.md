@@ -81,6 +81,10 @@ Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de
 - Aucun email n'est envoyé : un élève rejoint sa classe en s'inscrivant avec l'adresse saisie par le professeur.
 - Stockage en mémoire et fichier JSON, pas de base de données.
 
+## Version
+
+Le backend, le site et l'app partagent la même version `X.Y.Z`, mise à jour automatiquement à chaque merge sur `main` (voir CONTRIBUTING.md). `GET /api/health` la renvoie : `{"ok": true, "version": "1.0.2"}`.
+
 ## Contribuer
 
 Les commits vont sur `dev`, puis une pull request `dev → main`. Chaque merge sur `main` construit l'APK et publie une release GitHub : voir [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -4,7 +4,7 @@ description: "App élève de Ripo : photo de la copie et jeux anti-IA."
 publish_to: "none"  # app privée, jamais publiée sur pub.dev
 
 # Version et numéro de build ; la CI les remplace à chaque release.
-version: 1.0.0+1
+version: 1.0.1+1
 
 environment:
   sdk: ^3.14.0

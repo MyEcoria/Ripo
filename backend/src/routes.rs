@@ -23,7 +23,7 @@ const MAX_EMAILS: usize = 200;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/api/health", get(health))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
         .route("/api/me", get(me))
@@ -767,6 +767,22 @@ async fn reward(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) 
     })))
 }
 
+// ---------- santé ----------
+
+/// Version du backend, celle de `Cargo.toml` (écrite par la release à chaque merge sur main).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// # État du serveur
+///
+/// ## Returns
+/// `{"ok": true, "version": "X.Y.Z"}`, sans authentification.
+///
+/// ## Example
+/// `GET /api/health` → `{"ok":true,"version":"1.0.2"}`
+async fn health() -> Json<Value> {
+    Json(json!({ "ok": true, "version": VERSION }))
+}
+
 // ---------- suivi professeur ----------
 
 fn confidence(duel: Option<&Duel>, hunt: Option<&Hunt>) -> Option<u32> {
@@ -1101,6 +1117,14 @@ mod tests {
         }
         assert_eq!(confidence(Some(&d), None), Some(25));
         assert_eq!(presence_check(Some(&d), None).note, Some("Téléphone posé ou pas face à l'élève"));
+    }
+
+    #[tokio::test]
+    async fn health_returns_the_package_version() {
+        let Json(v) = health().await;
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(VERSION.split('.').count(), 3);
     }
 
     #[test]

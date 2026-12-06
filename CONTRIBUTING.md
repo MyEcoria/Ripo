@@ -36,6 +36,7 @@ Portées utilisées : `backend`, `frontend` (site professeur), `mobile` (app él
 cd backend && cargo test
 cd frontend && npm run build
 cd mobile && flutter analyze && flutter test
+scripts/test-versioning.sh
 ```
 
 Le code neuf arrive avec ses tests. Ne jamais commiter de secret (`.env`, `key.properties`, `*.jks`).
@@ -44,15 +45,30 @@ Le code neuf arrive avec ses tests. Ne jamais commiter de secret (`.env`, `key.p
 
 | Workflow | Quand | Ce qu'il fait |
 | --- | --- | --- |
-| `CI` (`.github/workflows/ci.yml`) | push sur `dev`, pull request vers `main` ou `dev` | `cargo test`, build du site, `flutter analyze` et `flutter test` |
-| `Release APK` (`.github/workflows/release.yml`) | chaque commit ou merge sur `main` (ou à la main) | tests de l'app, APK de production, release GitHub `vX.Y.Z` avec l'APK joint |
+| `CI` (`.github/workflows/ci.yml`) | push sur `dev`, pull request vers `main` ou `dev` | tests des scripts de version, `cargo test`, build du site, `flutter analyze` et `flutter test` |
+| `Release` (`.github/workflows/release.yml`) | chaque commit ou merge sur `main` (ou à la main) | nouvelle version commune, APK de production, release GitHub `vX.Y.Z` avec l'APK joint |
 
 ### Versions
 
-Les releases sont nommées `vX.Y.Z` :
+Le backend, le site et l'app ont **une seule version**, `X.Y.Z`. On ne la modifie jamais à la main : chaque merge sur `main` la calcule d'après les messages de commit depuis la release précédente.
 
-- `X.Y` vient de `version:` dans `mobile/pubspec.yaml`. On le change à la main pour une évolution notable.
-- `Z` est le numéro d'exécution du workflow, il augmente tout seul à chaque release.
+| Commits depuis la dernière release | Nouvelle version |
+| --- | --- |
+| au moins un `type!:` ou un `BREAKING CHANGE` | majeure : `2.0.0` |
+| sinon au moins un `feat` | mineure : `1.1.0` |
+| sinon (`fix`, `docs`, `chore`…) | correctif : `1.0.2` |
+
+Le workflow `Release` :
+
+1. calcule la version (`scripts/next-version.sh`) ;
+2. l'écrit dans `backend/Cargo.toml` (et `Cargo.lock`), `frontend/package.json` (et `package-lock.json`) et `mobile/pubspec.yaml`, avec le numéro d'exécution comme numéro de build Android (`scripts/set-version.sh`) ;
+3. construit l'APK ;
+4. pousse sur `main` le commit `chore(release): vX.Y.Z` et le tag `vX.Y.Z`, puis publie la release ;
+5. reporte ce commit sur `dev`. En cas de conflit, il le signale et il faut fusionner `main` dans `dev` à la main.
+
+Le backend renvoie sa version dans `GET /api/health` (`{"ok": true, "version": "X.Y.Z"}`).
+
+Si `main` est protégée, le compte `github-actions[bot]` doit pouvoir y pousser le commit de version.
 
 ### Réglages du dépôt GitHub
 

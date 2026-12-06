@@ -1,6 +1,9 @@
-# Chaque commit ou merge sur main : tests de l'app élève, APK de production et release GitHub vX.Y.Z.
-# X.Y vient de mobile/pubspec.yaml, Z est le numéro d'exécution du workflow (toujours croissant).
-name: Release APK
+# Chaque commit ou merge sur main publie une release vX.Y.Z commune au backend, au site et à l'app :
+# 1. la version suit les messages de commit depuis la release précédente (scripts/next-version.sh) ;
+# 2. elle est écrite dans Cargo.toml, package.json et pubspec.yaml, commitée sur main et taguée ;
+# 3. l'APK est construit à ce commit, puis commit et tag sont poussés et l'APK joint à la release ;
+# 4. le commit de version est reporté sur dev.
+name: Release
 
 on:
   push:
@@ -15,13 +18,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  apk:
+  release:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile
     steps:
+      # main à jour (et non le commit déclencheur) : une release précédente a pu y ajouter son commit de version.
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
       - uses: actions/setup-java@v4
         with:
@@ -34,19 +42,28 @@ jobs:
           flutter-version: "3.50.1"
           cache: true
 
-      - name: Dépendances
-        run: flutter pub get
-
-      - name: Analyse et tests
+      - name: Tests de l'app
+        working-directory: mobile
         run: |
+          flutter pub get
           flutter analyze
           flutter test
 
-      - name: Numéro de version
+      - name: Version
         id: version
         run: |
-          base=$(sed -n 's/^version: *\([0-9]*\.[0-9]*\)\..*/\1/p' pubspec.yaml)
-          echo "name=${base}.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          version=$(scripts/next-version.sh)
+          echo "Nouvelle version : v$version"
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+          scripts/set-version.sh "$version" "${{ github.run_number }}"
+
+      - name: Commit et tag de la version (locaux jusqu'au build)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/Cargo.toml backend/Cargo.lock frontend/package.json frontend/package-lock.json mobile/pubspec.yaml
+          git commit -m "chore(release): v${{ steps.version.outputs.name }} [skip ci]"
+          git tag "v${{ steps.version.outputs.name }}"
 
       - name: Clé de signature (si les secrets existent)
         env:
@@ -54,6 +71,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: mobile
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::warning::Pas de clé de production : l'APK est signé avec la clé de debug."
@@ -68,10 +86,11 @@ jobs:
           } > android/key.properties
 
       - name: Build de l'APK
+        working-directory: mobile
         env:
           RIPO_API: ${{ vars.RIPO_API_URL }}
         run: |
-          args=(--release --build-name=${{ steps.version.outputs.name }} --build-number=${{ github.run_number }})
+          args=(--release)
           if [ -n "$RIPO_API" ]; then args+=("--dart-define=RIPO_API=$RIPO_API"); fi
           flutter build apk "${args[@]}"
           cp build/app/outputs/flutter-apk/app-release.apk "ripo-v${{ steps.version.outputs.name }}.apk"
@@ -80,7 +99,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ steps.version.outputs.name }}" "ripo-v${{ steps.version.outputs.name }}.apk" \
-            --target "${{ github.sha }}" \
+          git push origin HEAD:main "v${{ steps.version.outputs.name }}"
+          gh release create "v${{ steps.version.outputs.name }}" "mobile/ripo-v${{ steps.version.outputs.name }}.apk" \
             --title "Ripo v${{ steps.version.outputs.name }}" \
             --generate-notes
+
+      # dev reçoit le commit de version ; en cas de conflit, la release reste valide et on le signale.
+      - name: Report de la version sur dev
+        run: |
+          git fetch origin dev
+          git switch -c sync-dev origin/dev
+          if git merge --no-ff -m "chore(release): v${{ steps.version.outputs.name }} sur dev [skip ci]" main; then
+            git push origin HEAD:dev
+          else
+            git merge --abort
+            echo "::warning::Conflit en reportant v${{ steps.version.outputs.name }} sur dev : fusionner main dans dev à la main."
+          fi
