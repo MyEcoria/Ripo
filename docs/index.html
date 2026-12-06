@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ripo · Défi puis réplique</title>
+  <meta name="description" content="Ripo : l'application anti-IA pour les devoirs maison. L'élève prouve qu'il a écrit sa copie en jouant.">
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f4f3ff; color: #1d1b3a; display: grid; place-items: center; min-height: 100vh; }
+    main { width: min(92vw, 880px); padding: 2rem 0; text-align: center; }
+    h1 { font-size: clamp(1.8rem, 5vw, 2.8rem); margin: 0 0 .5rem; }
+    p { font-size: 1.1rem; margin: 0 0 1.5rem; }
+    video { width: 100%; border-radius: 16px; box-shadow: 0 10px 40px #1d1b3a33; background: #000; }
+    a { color: #5b4bdb; }
+    @media (prefers-color-scheme: dark) { body { background: #16152b; color: #eeedff; } a { color: #a99cff; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ripo · Défi puis réplique</h1>
+    <p>L'élève photographie sa copie, puis prouve qu'il l'a écrite en jouant.</p>
+    <video src="brag.mp4" controls playsinline preload="metadata"></video>
+    <p><a href="https://github.com/MyEcoria/Ripo">Voir le code sur GitHub</a></p>
+  </main>
+</body>
+</html>
