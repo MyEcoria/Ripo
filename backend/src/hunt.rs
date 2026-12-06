@@ -155,7 +155,7 @@ pub async fn hunt_start(State(st): State<AppState>, auth: Auth, Path(id): Path<S
         if !a.hunt {
             return Err(ApiError::bad("Ce devoir n'a pas ce jeu."));
         }
-        if db.hunt_for(&id, &u.id).is_some() {
+        if db.hunt_for(&id, &u.id).is_some_and(|h| !h.fresh) {
             drop(db);
             return Ok(Json(resume(&st, &id, &u.id)));
         }
@@ -165,8 +165,14 @@ pub async fn hunt_start(State(st): State<AppState>, auth: Auth, Path(id): Path<S
     };
     let rounds = new_rounds(&st, &text).await?;
     let mut db = st.db.lock().unwrap();
-    if let Some(h) = db.hunt_for(&id, &u.id) {
-        return Ok(Json(hunt_view(h)));
+    if let Some(key) = db.hunt_for(&id, &u.id).map(|h| h.id.clone()) {
+        let h = db.hunts.get_mut(&key).unwrap();
+        if h.fresh {
+            restart_hunt(h, rounds);
+        }
+        let v = hunt_view(h);
+        save(&st, &db);
+        return Ok(Json(v));
     }
     let h = Hunt {
         id: new_id(),
@@ -184,7 +190,7 @@ pub async fn hunt_start(State(st): State<AppState>, auth: Auth, Path(id): Path<S
 pub async fn hunt_next(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
     let u = auth.require(Role::Student)?;
     let mut db = st.db.lock().unwrap();
-    let h = own_hunt(&mut db, &id, &u.id)?;
+    let h = not_cancelled(own_hunt(&mut db, &id, &u.id)?)?;
     let v = serve_next(h, now_ms())?;
     save(&st, &db);
     Ok(Json(v))
@@ -205,7 +211,7 @@ pub async fn hunt_answer(
 ) -> ApiResult {
     let u = auth.require(Role::Student)?;
     let mut db = st.db.lock().unwrap();
-    let h = own_hunt(&mut db, &id, &u.id)?;
+    let h = not_cancelled(own_hunt(&mut db, &id, &u.id)?)?;
     let index = h.rounds.iter().position(|r| !answered(r));
     let (gain, v) = apply_answer(h, b.mine, now_ms())?;
     if let Some(r) = index.and_then(|i| h.rounds.get_mut(i)) {
@@ -220,6 +226,54 @@ pub async fn hunt_answer(
     }
     save(&st, &db);
     Ok(Json(v))
+}
+
+/// # Annule la partie en cours (l'élève a quitté l'app)
+///
+/// ## Returns
+/// L'XP gagné pendant la partie, à retirer à l'élève ; `None` si aucune partie n'était en cours
+/// (aucune phrase montrée, déjà annulée ou terminée). De nouvelles phrases sont tirées au prochain départ.
+///
+/// ## Example
+/// Deux phrases jouées (30 XP) puis l'app quittée : `Some(30)`, la partie repart de zéro.
+pub fn cancel_hunt(h: &mut Hunt) -> Option<u32> {
+    let started = h.rounds.iter().any(|r| r.started_ms.is_some());
+    if h.finished || h.fresh || !started {
+        return None;
+    }
+    let xp = h.xp + h.bonus;
+    h.fresh = true;
+    h.restarts += 1;
+    Some(xp)
+}
+
+/// Repart de zéro avec de nouvelles phrases, en gardant l'identifiant et le nombre d'annulations.
+fn restart_hunt(h: &mut Hunt, rounds: Vec<Round>) {
+    h.rounds = rounds;
+    h.xp = 0;
+    h.bonus = 0;
+    h.finished = false;
+    h.won = false;
+    h.fresh = false;
+}
+
+pub async fn hunt_abandon(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
+    let u = auth.require(Role::Student)?;
+    let mut db = st.db.lock().unwrap();
+    let removed = cancel_hunt(own_hunt(&mut db, &id, &u.id)?);
+    if let Some(xp) = removed {
+        db.remove_xp(&u.id, xp);
+        save(&st, &db);
+    }
+    Ok(Json(json!({ "cancelled": removed.is_some() })))
+}
+
+/// Partie annulée : il faut la relancer (`hunt/start`) avant de jouer.
+fn not_cancelled(h: &mut Hunt) -> Result<&mut Hunt, ApiError> {
+    if h.fresh {
+        return Err(ApiError::conflict("Partie annulée : relance « Qui a écrit ça ? »."));
+    }
+    Ok(h)
 }
 
 /// Laisse le temps d'un double chargement avant de considérer une phrase comme quittée.
@@ -298,6 +352,29 @@ mod tests {
     fn play(h: &mut Hunt, mine: Option<bool>, wait_ms: u64) -> Value {
         serve_next(h, 1_000).unwrap();
         apply_answer(h, mine, 1_000 + wait_ms).unwrap().1
+    }
+
+    #[test]
+    fn cancel_hunt_returns_xp_and_waits_for_a_restart() {
+        let mut h = hunt(&[true, false, true]);
+        assert_eq!(cancel_hunt(&mut h), None, "aucune phrase montrée : rien à annuler");
+        play(&mut h, Some(true), 100);
+        assert_eq!(cancel_hunt(&mut h), Some(h.xp));
+        assert!(h.fresh);
+        assert_eq!(h.restarts, 1);
+        assert!(not_cancelled(&mut h).is_err());
+        assert_eq!(cancel_hunt(&mut h), None, "déjà annulée");
+        restart_hunt(&mut h, hunt(&[false, true]).rounds);
+        assert_eq!((h.fresh, h.xp, h.rounds.len(), h.restarts), (false, 0, 2, 1));
+        assert_eq!(hunt_view(&h)["answered"], json!(0));
+    }
+
+    #[test]
+    fn finished_hunt_cannot_be_cancelled() {
+        let mut h = hunt(&[true]);
+        play(&mut h, Some(true), 100);
+        assert!(h.finished);
+        assert_eq!(cancel_hunt(&mut h), None);
     }
 
     #[test]

@@ -42,11 +42,21 @@ void main() {
   late DateTime clock;
   late Map<String, dynamic> startBody;
   late Map<String, dynamic> statusBody;
+  late int abandons;
+  late int abandonFailures;
 
   Future<http.Response> server(http.Request r) async {
     final path = r.url.path;
     if (path.endsWith('/status')) return ok(statusBody);
     if (path.endsWith('/duel/start')) return ok(startBody);
+    if (path.endsWith('/duel/abandon')) {
+      abandons++;
+      if (abandonFailures > 0) {
+        abandonFailures--;
+        return http.Response('{}', 500);
+      }
+      return ok({'cancelled': true});
+    }
     if (path.endsWith('/duel/answer')) {
       answers.add(jsonDecode(r.body) as Map<String, dynamic>);
       return ok({'done': answers.length >= 2, 'gained': 50, 'xp': 50});
@@ -56,6 +66,8 @@ void main() {
 
   setUp(() {
     answers = [];
+    abandons = 0;
+    abandonFailures = 0;
     clock = DateTime(2026, 1, 1, 12);
     statusBody = status();
     startBody = {
@@ -148,5 +160,67 @@ void main() {
     expect(find.text('Défi terminé'), findsOneWidget);
     expect(find.text('Duel remporté !'), findsOneWidget);
     expect(find.text('Enchaîner avec « Qui a écrit ça ? »'), findsOneWidget);
+  });
+
+  testWidgets('quitter l’appli pendant la manche annule le test, « Recommencer » le relance', (tester) async {
+    await open(tester);
+    await tapText(tester, 'Lancer la manche');
+    await leave(tester);
+    expect(abandons, 1);
+    expect(find.text('Test annulé'), findsOneWidget);
+    expect(find.text('Retour à la salle de jeux'), findsOneWidget);
+
+    await tapText(tester, 'Recommencer');
+    expect(find.text('Prêt pour le duel ?'), findsOneWidget);
+    expect(find.text('Manche 1 sur 2'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('quitter l’appli entre les deux manches annule aussi', (tester) async {
+    await open(tester);
+    await tapText(tester, 'Lancer la manche');
+    await tester.enterText(find.byType(EditableText), 'Réponse.');
+    await tapText(tester, 'Envoyer ma réplique');
+    expect(find.text('Manche 2 sur 2'), findsOneWidget);
+    await leave(tester);
+    expect(abandons, 1);
+    expect(find.text('Test annulé'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('« inactive » seul n’annule pas, ni quitter avant de commencer', (tester) async {
+    await open(tester);
+    await leave(tester);
+    expect(abandons, 0);
+    expect(find.text('Test annulé'), findsNothing);
+
+    await tapText(tester, 'Lancer la manche');
+    await leave(tester, AppLifecycleState.inactive);
+    expect(abandons, 0);
+    expect(find.text('Test annulé'), findsNothing);
+    expect(find.text('Pourquoi le vent ?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('abandon en échec : un seul nouvel essai au retour dans l’appli', (tester) async {
+    abandonFailures = 1;
+    await open(tester);
+    await tapText(tester, 'Lancer la manche');
+    await leave(tester, AppLifecycleState.paused, false);
+    expect(abandons, 1);
+    goTo(tester, AppLifecycleState.resumed);
+    await settle(tester);
+    expect(abandons, 2);
+    await leave(tester);
+    expect(abandons, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('quitter l’écran en cours de test annule', (tester) async {
+    await open(tester);
+    await tapText(tester, 'Lancer la manche');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(abandons, 1);
   });
 }

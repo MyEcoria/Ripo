@@ -98,6 +98,9 @@ pub struct Duel {
     /// Manches quittées puis relancées (une nouvelle question est alors posée).
     #[serde(default)]
     pub restarts: u32,
+    /// Tentative annulée (l'élève a quitté l'app) : nouvelles questions au prochain départ.
+    #[serde(default)]
+    pub fresh: bool,
 }
 
 /// Une manche de « Qui a écrit ça ? » : une phrase, montrée telle quelle ou reformulée.
@@ -127,8 +130,10 @@ pub struct Hunt {
     pub bonus: u32,
     pub finished: bool,
     pub won: bool,
-    /// Phrases abandonnées en quittant la partie (comptées fausses).
+    /// Phrases abandonnées en quittant la partie (comptées fausses), ou parties annulées.
     pub restarts: u32,
+    /// Partie annulée (l'élève a quitté l'app) : nouvelles phrases au prochain départ.
+    pub fresh: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -225,6 +230,13 @@ impl Db {
     }
 
     /// Ajoute de l'XP et met à jour la série (un jour d'activité de suite = +1).
+    /// Retire l'XP d'une tentative annulée (sans descendre sous zéro).
+    pub fn remove_xp(&mut self, user_id: &str, xp: u32) {
+        if let Some(u) = self.users.get_mut(user_id) {
+            u.xp = u.xp.saturating_sub(xp);
+        }
+    }
+
     pub fn add_xp(&mut self, user_id: &str, xp: u32) {
         if let Some(u) = self.users.get_mut(user_id) {
             u.xp += xp;

@@ -68,7 +68,7 @@ Sans clé API : la lecture des photos est indisponible (l'élève peut saisir le
 
 ## Capteurs du téléphone
 
-Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de mouvement (gyroscope, accéléromètre ; jamais la caméra) que le téléphone est tenu en main et levé face à l'élève, et compte le temps passé hors de l'app. Le calcul se fait sur le téléphone : seul un résumé par manche (deux proportions et un temps) est envoyé. Il baisse l'indice de confiance et prévient le professeur. Une manche quittée en cours est remplacée par une nouvelle question tirée au sort.
+Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de mouvement (gyroscope, accéléromètre ; jamais la caméra) que le téléphone est tenu en main et levé face à l'élève, et compte le temps passé hors de l'app. Le calcul se fait sur le téléphone : seul un résumé par manche (deux proportions et un temps) est envoyé. Il baisse l'indice de confiance et prévient le professeur. Si l'élève quitte l'app pendant un jeu, même un instant, le jeu est annulé (`POST /api/assignments/{id}/duel/abandon` ou `/api/hunts/{id}/abandon`) : l'XP de la tentative est retiré et il doit le recommencer, avec de nouvelles questions ou phrases tirées au sort. Sur Android, les captures et enregistrements d'écran de l'app sont bloqués (iOS ne permet pas de les empêcher).
 
 ## Ce que le serveur garantit
 

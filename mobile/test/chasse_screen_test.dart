@@ -30,10 +30,19 @@ Map<String, dynamic> status({required int duelDone}) => {
 void main() {
   late List<Map<String, dynamic>> answers;
   late DateTime clock;
+  late int abandons;
+  late int starts;
 
   Future<http.Response> server(http.Request r, {int duelDone = 2}) async {
     final path = r.url.path;
-    if (path.endsWith('/hunt/start')) return ok(state());
+    if (path.endsWith('/hunt/start')) {
+      starts++;
+      return ok(state());
+    }
+    if (path.endsWith('/abandon')) {
+      abandons++;
+      return ok({'cancelled': true});
+    }
     if (path.endsWith('/status')) return ok(status(duelDone: duelDone));
     if (path.endsWith('/next')) {
       return ok({'index': 1, 'total': 2, 'sentence': 'Il fait beau.', 'seconds': 10});
@@ -53,6 +62,8 @@ void main() {
 
   setUp(() {
     answers = [];
+    abandons = 0;
+    starts = 0;
     clock = DateTime(2026, 1, 1, 12);
   });
 
@@ -114,5 +125,50 @@ void main() {
     expect(find.text('Ouvrir mon coffre'), findsNothing);
     expect(find.text('Retour à la salle de jeux'), findsOneWidget);
     await close(tester);
+  });
+
+  testWidgets('quitter l’appli pendant le jeu annule, « Recommencer » relance l’intro', (tester) async {
+    await open(tester);
+    await tapText(tester, 'Commencer');
+    await leave(tester);
+    expect(abandons, 1);
+    expect(find.text('Test annulé'), findsOneWidget);
+    expect(find.text('Retour à la salle de jeux'), findsOneWidget);
+
+    await tapText(tester, 'Recommencer');
+    expect(starts, 2);
+    expect(find.text('2 phrases à juger'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('« inactive » seul n’annule pas, ni quitter avant « Commencer »', (tester) async {
+    await open(tester);
+    await leave(tester);
+    expect(abandons, 0);
+    expect(find.text('Test annulé'), findsNothing);
+
+    await tapText(tester, 'Commencer');
+    await leave(tester, AppLifecycleState.inactive);
+    expect(abandons, 0);
+    expect(find.text('« Il fait beau. »'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('après la fin du jeu, quitter l’appli n’annule plus', (tester) async {
+    await open(tester);
+    await tapText(tester, 'Commencer');
+    await tapText(tester, 'C’est ma phrase');
+    await leave(tester);
+    expect(abandons, 0);
+    expect(find.text('Test annulé'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('quitter l’écran en cours de jeu annule', (tester) async {
+    await open(tester);
+    await tapText(tester, 'Commencer');
+    await close(tester);
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(abandons, 1);
   });
 }

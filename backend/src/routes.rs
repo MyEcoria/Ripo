@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::ai::score_answer;
 use crate::auth::{check_password_async, hash_password_async, ApiError, Auth};
 use crate::db::*;
-use crate::hunt::{hunt_answer, hunt_next, hunt_start};
+use crate::hunt::{hunt_abandon, hunt_answer, hunt_next, hunt_start};
 use crate::presence::{self, Presence};
 
 pub type ApiResult = Result<Json<Value>, ApiError>;
@@ -37,11 +37,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/assignments/{id}/status", get(status))
         .route("/api/assignments/{id}/duel/start", post(duel_start))
         .route("/api/assignments/{id}/duel/answer", post(duel_answer))
+        .route("/api/assignments/{id}/duel/abandon", post(duel_abandon))
         .route("/api/assignments/{id}/hunt/start", post(hunt_start))
         .route("/api/assignments/{id}/reward", get(reward))
         .route("/api/assignments/{id}/tracking", get(tracking))
         .route("/api/hunts/{id}/next", post(hunt_next))
         .route("/api/hunts/{id}/answer", post(hunt_answer))
+        .route("/api/hunts/{id}/abandon", post(hunt_abandon))
         .with_state(state)
 }
 
@@ -579,8 +581,9 @@ async fn duel_start(State(st): State<AppState>, auth: Auth, Path(id): Path<Strin
     };
     let t = now();
     let restart = existing.as_ref().is_some_and(|d| abandoned(d, t));
+    let fresh = existing.as_ref().is_some_and(|d| d.fresh);
     let questions = match &existing {
-        Some(d) if !restart => None,
+        Some(_) if !restart && !fresh => None,
         _ => {
             let seen = existing.as_ref().map(|d| d.questions.clone()).unwrap_or_default();
             Some(st.ai.duel_questions(&title, &text, &seen).await)
@@ -597,11 +600,17 @@ async fn duel_start(State(st): State<AppState>, auth: Auth, Path(id): Path<Strin
             round_started: None,
             xp: 0,
             restarts: 0,
+            fresh: false,
         }),
         (true, Some(questions)) => {
             let started = existing.and_then(|d| d.round_started);
             if let Some(d) = db.duel_mut(&id, &u.id).filter(|d| d.round_started == started) {
-                restart_round(d, questions);
+                if d.fresh {
+                    d.questions = questions;
+                    d.fresh = false;
+                } else {
+                    restart_round(d, questions);
+                }
             }
         }
         _ => {}
@@ -622,6 +631,39 @@ const RESTART_GRACE_SECS: u64 = 2;
 fn abandoned(d: &Duel, now: u64) -> bool {
     d.answers.len() < 2
         && d.round_started.is_some_and(|s| now.saturating_sub(s) >= RESTART_GRACE_SECS)
+}
+
+/// # Annule la tentative de duel en cours (l'élève a quitté l'app)
+///
+/// ## Returns
+/// L'XP gagné pendant la tentative, à retirer à l'élève ; `None` si aucun duel n'était en cours
+/// (pas commencé, déjà annulé ou terminé).
+///
+/// ## Example
+/// Une manche répondue (50 XP) puis l'app quittée : réponses effacées, `Some(50)`, nouvelles questions au départ.
+fn cancel_duel(d: &mut Duel) -> Option<u32> {
+    let in_progress = d.answers.len() < 2 && (!d.answers.is_empty() || d.round_started.is_some());
+    if !in_progress {
+        return None;
+    }
+    let xp = d.xp;
+    d.answers.clear();
+    d.xp = 0;
+    d.round_started = None;
+    d.fresh = true;
+    d.restarts += 1;
+    Some(xp)
+}
+
+async fn duel_abandon(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult {
+    let u = auth.require(Role::Student)?;
+    let mut db = st.db.lock().unwrap();
+    let removed = db.duel_mut(&id, &u.id).and_then(cancel_duel);
+    if let Some(xp) = removed {
+        db.remove_xp(&u.id, xp);
+        save(&st, &db);
+    }
+    Ok(Json(json!({ "cancelled": removed.is_some() })))
 }
 
 /// Remplace la question quittée (et la suivante) par de nouvelles questions tirées au sort.
@@ -1063,7 +1105,7 @@ mod tests {
             assignment_id: "a".into(), student_id: "s".into(),
             questions: vec!["Q1".into(), "Q2".into()],
             answers: vec![DuelAnswer { text: "R1".into(), secs: 20, score: 0.8, late: false, ai_score: Some(85), verdict: Some("Bien".into()), presence: None }],
-            round_started: None, xp: 50, restarts: 0,
+            round_started: None, xp: 50, restarts: 0, fresh: false,
         };
         let v = duel_detail(&d);
         assert_eq!(v.len(), 1);
@@ -1084,8 +1126,25 @@ mod tests {
         Duel {
             assignment_id: "a".into(), student_id: "s".into(),
             questions: vec!["Q1".into(), "Q2".into()],
-            answers: vec![a; answers], round_started: started, xp: 0, restarts: 0,
+            answers: vec![a; answers], round_started: started, xp: 0, restarts: 0, fresh: false,
         }
+    }
+
+    #[test]
+    fn cancel_duel_clears_the_attempt_and_returns_its_xp() {
+        let mut d = duel_at(1, Some(90));
+        d.xp = 50;
+        assert_eq!(cancel_duel(&mut d), Some(50));
+        assert!(d.answers.is_empty());
+        assert_eq!((d.xp, d.round_started, d.fresh, d.restarts), (0, None, true, 1));
+        assert_eq!(cancel_duel(&mut d), None, "déjà annulé : rien à faire");
+    }
+
+    #[test]
+    fn cancel_duel_ignores_unstarted_and_finished_duels() {
+        assert_eq!(cancel_duel(&mut duel_at(0, None)), None);
+        assert_eq!(cancel_duel(&mut duel_at(2, None)), None);
+        assert_eq!(cancel_duel(&mut duel_at(0, Some(5))), Some(0));
     }
 
     #[test]
@@ -1154,6 +1213,7 @@ mod tests {
             round_started: None,
             xp: 0,
             restarts: 0,
+            fresh: false,
         };
         assert!(duel_round_view(&mut d).is_err());
     }
