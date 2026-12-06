@@ -246,3 +246,32 @@ String formatDate(String iso) {
   if (d == null) return '';
   return '${_jours[d.weekday - 1]} ${d.day} ${_mois[d.month - 1]}';
 }
+
+/// Invitation d'un professeur à rejoindre une classe (`GET /invitations`).
+class Invitation {
+  /// Construit une invitation.
+  const Invitation({
+    required this.classId,
+    required this.className,
+    required this.subject,
+    required this.teacherName,
+    this.replaces,
+  });
+
+  /// Lit une invitation depuis le JSON du serveur.
+  factory Invitation.fromJson(Map<String, dynamic> j) => Invitation(
+    classId: j['id'] as String,
+    className: j['name'] as String? ?? '',
+    subject: j['subject'] as String? ?? '',
+    teacherName: j['teacher_name'] as String? ?? '',
+    replaces: j['replaces'] as String?,
+  );
+
+  final String classId;
+  final String className;
+  final String subject;
+  final String teacherName;
+
+  /// Classe de la même matière que l'élève quittera en acceptant.
+  final String? replaces;
+}

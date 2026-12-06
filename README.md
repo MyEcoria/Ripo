@@ -68,7 +68,48 @@ Sans clé API : la lecture des photos est indisponible (l'élève peut saisir le
 
 ## Capteurs du téléphone
 
-Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de mouvement (gyroscope, accéléromètre ; jamais la caméra) que le téléphone est tenu en main et levé face à l'élève, et compte le temps passé hors de l'app. Le calcul se fait sur le téléphone : seul un résumé par manche (deux proportions et un temps) est envoyé. Il baisse l'indice de confiance et prévient le professeur. Une manche quittée en cours est remplacée par une nouvelle question tirée au sort.
+Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de mouvement (gyroscope, accéléromètre ; jamais la caméra) que le téléphone est tenu en main et levé face à l'élève, et compte le temps passé hors de l'app. Le calcul se fait sur le téléphone : seul un résumé par manche (deux proportions et un temps) est envoyé. Il baisse l'indice de confiance et prévient le professeur. Si l'élève quitte l'app pendant un jeu, même un instant, le jeu est annulé (`POST /api/assignments/{id}/duel/abandon` ou `/api/hunts/{id}/abandon`) : l'XP de la tentative est retiré et il doit le recommencer, avec de nouvelles questions ou phrases tirées au sort. Sur Android, les captures et enregistrements d'écran de l'app sont bloqués (iOS ne permet pas de les empêcher).
+
+## Classes
+
+Un élève entre dans une classe uniquement sur invitation : le professeur ajoute son adresse, l'élève voit l'invitation dans l'onglet Devoirs de l'app et l'accepte ou la refuse. Il n'est que dans **une classe par matière** : accepter une autre classe de la même matière le fait quitter l'ancienne (changement de classe). Il peut être en même temps dans des classes de matières différentes. Seul le professeur peut retirer un élève.
+
+Rien n'est effacé : chaque passage garde ses dates (invité, arrivé, parti) et la classe d'où l'élève vient ou vers laquelle il part. Le professeur le voit dans la liste des élèves, et le travail d'un élève parti reste dans le suivi. Les jeux restent liés à l'élève et au devoir : changer de classe ne permet pas de les rejouer.
+
+| Route | Qui | Rôle |
+| --- | --- | --- |
+| `POST /api/classes/{id}/invite` | professeur | invite des adresses (200 élèves au plus par classe) |
+| `POST /api/classes/{id}/remove` | professeur | retire un élève ou annule son invitation |
+| `GET /api/invitations` | élève | invitations en attente, avec la classe qu'il quitterait |
+| `POST /api/classes/{id}/accept`, `/decline` | élève | accepte ou refuse |
+
+## Emails
+
+Le backend envoie deux emails en SMTP : un email de confirmation à la création d'un compte, et un email d'invitation quand un professeur ajoute une adresse à une classe (avec, si l'élève n'a pas encore de compte, le lien de téléchargement de l'app). Les réglages sont dans `backend/.env` (voir `backend/.env.example`) :
+
+| Variable | Rôle |
+| --- | --- |
+| `SMTP_HOST` | serveur SMTP ; vide = aucun email, et les comptes sont actifs tout de suite |
+| `SMTP_SECURITY` | `starttls` (défaut, port 587), `tls` (465) ou `none` (serveur de test local uniquement) |
+| `SMTP_PORT` | port, si différent du défaut |
+| `SMTP_USER`, `SMTP_PASSWORD` | identifiants, si le serveur en demande |
+| `SMTP_FROM` | expéditeur, par exemple `Ripo <contact@exemple.fr>` ; le compte SMTP doit avoir le droit d'envoyer avec cette adresse |
+| `RIPO_WEB_URL` | adresse publique du site (le front, sans `/api`), par exemple `https://ripo.exemple.fr` ; obligatoire avec `SMTP_HOST` |
+| `RIPO_APP_URL` | lien de téléchargement de l'APK, mis dans les emails d'invitation |
+
+Pour vérifier la configuration : `cd backend && cargo run -- --test-email ton.adresse@exemple.fr` (affiche l'erreur SMTP exacte en cas d'échec).
+
+L'envoi se fait en tâche de fond : une panne du serveur mail ne bloque pas une invitation (l'erreur est écrite dans les logs du backend). Une même adresse ne reçoit pas plus d'un email d'invitation par classe et par 24 h, un professeur fait partir au plus 300 emails d'invitation par jour, et le serveur envoie au plus 200 emails de confirmation par heure.
+
+### Confirmation de l'adresse
+
+Avec les emails activés, un compte neuf reste inactif jusqu'à sa confirmation :
+
+1. l'email contient un lien vers le site : `RIPO_WEB_URL/app/confirmer?token=…` pour un élève (la page ouvre l'app avec `ripo://app/confirmer?token=…` ; le lien `ripo://` est aussi dans l'email), `RIPO_WEB_URL/confirmer?token=…` pour un professeur ;
+2. la page de confirmation (dans l'app ou sur le site) vérifie le lien et propose « Me connecter », avec l'adresse déjà remplie ;
+3. le compte s'active à cette connexion, avec le mot de passe.
+
+Le lien seul n'active rien : sinon, quelqu'un qui inscrirait l'adresse d'un autre avec son propre mot de passe récupérerait le compte dès que la victime clique. Le lien est à usage unique et valable 48 h ; « Renvoyer l'email » en envoie un nouveau (une fois par minute). S'inscrire de nouveau sur une adresse pas encore confirmée remplace le compte en attente.
 
 ## Ce que le serveur garantit
 
@@ -78,7 +119,6 @@ Pendant le duel et « Qui a écrit ça ? », l'app vérifie avec les capteurs de
 
 ## Hors périmètre du hackathon
 
-- Aucun email n'est envoyé : un élève rejoint sa classe en s'inscrivant avec l'adresse saisie par le professeur.
 - Stockage en mémoire et fichier JSON, pas de base de données.
 
 ## Version

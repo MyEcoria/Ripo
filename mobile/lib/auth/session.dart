@@ -67,6 +67,10 @@ class Session extends ChangeNotifier {
   final SessionStore _store;
 
   User? _user;
+  ({String email, String token})? _pending;
+
+  /// Lien de confirmation vérifié, en attente de connexion (jamais enregistré).
+  ({String email, String token})? get pendingConfirmation => _pending;
 
   /// Élève connecté, ou null.
   User? get user => _user;
@@ -86,25 +90,59 @@ class Session extends ChangeNotifier {
   }
 
   /// Connecte un élève ; refuse les comptes professeur.
-  Future<void> login(String email, String password) =>
-      _enter('/auth/login', {'email': email, 'password': password});
+  /// Si l'adresse est celle d'un lien de confirmation en attente, le jeton l'accompagne.
+  Future<void> login(String email, String password) async {
+    final pending = _pending;
+    final body = <String, dynamic>{'email': email, 'password': password};
+    if (pending != null && pending.email == email.trim().toLowerCase()) {
+      body['confirm_token'] = pending.token;
+    }
+    await _enter('/auth/login', body);
+    _pending = null;
+  }
 
-  /// Crée un compte élève (rôle `student` uniquement).
-  Future<void> register({
+  /// Retient (en mémoire seulement) un lien vérifié : il active le compte à la prochaine connexion.
+  void setPendingConfirmation(String email, String token) {
+    _pending = (email: email.trim().toLowerCase(), token: token);
+    notifyListeners();
+  }
+
+  /// Crée un compte élève (rôle `student` uniquement). Renvoie l'adresse à confirmer
+  /// si le serveur attend la confirmation par email (pas de connexion), sinon null (connecté).
+  Future<String?> register({
     required String firstName,
     required String lastName,
     required String email,
     required String password,
-  }) => _enter('/auth/register', {
-    'first_name': firstName,
-    'last_name': lastName,
-    'email': email,
-    'password': password,
-    'role': 'student',
-  });
+  }) async {
+    final res = await api.post('/auth/register', {
+      'first_name': firstName,
+      'last_name': lastName,
+      'email': email,
+      'password': password,
+      'role': 'student',
+    }) as Map<String, dynamic>;
+    if (res['pending'] == true) return (res['email'] as String?) ?? email;
+    await _enterWith(res);
+    return null;
+  }
+
+  /// Demande un nouvel email de confirmation (le serveur répond toujours « ok »).
+  Future<void> resendConfirmation(String email) async {
+    await api.post('/auth/resend', {'email': email});
+  }
+
+  /// Vérifie le lien reçu par email (n'active rien) ; renvoie l'adresse et le rôle du compte.
+  Future<({String email, String role})> confirmEmail(String token) async {
+    final res = await api.post('/auth/confirm', {'token': token}) as Map<String, dynamic>;
+    return (email: res['email'] as String? ?? '', role: res['role'] as String? ?? 'student');
+  }
 
   Future<void> _enter(String path, Map<String, dynamic> body) async {
-    final res = await api.post(path, body) as Map<String, dynamic>;
+    await _enterWith(await api.post(path, body) as Map<String, dynamic>);
+  }
+
+  Future<void> _enterWith(Map<String, dynamic> res) async {
     final user = User.fromJson(res['user'] as Map<String, dynamic>);
     if (user.isTeacher) throw const ApiException(teacherRefusal, 403);
     api.token = res['token'] as String;
@@ -134,6 +172,7 @@ class Session extends ChangeNotifier {
   Future<void> logout() async {
     api.token = null;
     _user = null;
+    _pending = null;
     await _store.clear();
     notifyListeners();
   }

@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/client.dart';
 import '../api/game_models.dart';
 import '../api/models.dart';
 import '../app_scope.dart';
+import '../games/test_guard.dart';
 import '../presence/presence.dart';
 import '../theme.dart';
+import '../widgets/cancelled_view.dart';
 import '../widgets/feedback.dart';
 import '../widgets/game_parts.dart';
 import '../widgets/neo_button.dart';
@@ -17,7 +20,7 @@ import 'coffre_screen.dart';
 /// Durée d'une phrase, en secondes.
 const huntSeconds = 10;
 
-enum _Phase { load, intro, play, feedback, end }
+enum _Phase { load, intro, play, feedback, end, cancelled }
 
 /// « Qui a écrit ça ? » : dire en 10 s si la phrase vient de la copie de l'élève.
 class ChasseScreen extends StatefulWidget {
@@ -47,20 +50,51 @@ class _ChasseScreenState extends State<ChasseScreen> {
   String _error = '';
   DateTime _deadline = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _timer;
+  ApiClient? _api;
+  AbandonRequest? _abandon;
+  late final TestGuard _guard;
 
   String get _base => '/assignments/${widget.assignmentId}';
 
   @override
   void initState() {
     super.initState();
+    _guard = TestGuard(onLeave: _leave, onResume: () => _abandon?.retry());
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
   @override
   void dispose() {
+    // Retour arrière pendant le test : il est annulé aussi.
+    if (_guard.active) _abandonHunt();
+    _guard.dispose();
     _timer?.cancel();
     _presence.dispose();
     super.dispose();
+  }
+
+  /// Envoie l'annulation du jeu en cours, sans attendre la réponse.
+  void _abandonHunt() {
+    final api = _api;
+    final id = _state?.id;
+    if (api == null || id == null) return;
+    _abandon = AbandonRequest(api, '/hunts/$id/abandon')..send();
+  }
+
+  /// L'élève a quitté l'appli : tout s'arrête et le test est annulé.
+  void _leave() {
+    _timer?.cancel();
+    _presence.stop();
+    _abandonHunt();
+    if (mounted) setState(() => _phase = _Phase.cancelled);
+  }
+
+  void _restart() {
+    setState(() {
+      _phase = _Phase.load;
+      _error = '';
+    });
+    _init();
   }
 
   Future<void> _fail(Object e) async {
@@ -69,13 +103,14 @@ class _ChasseScreenState extends State<ChasseScreen> {
   }
 
   Future<void> _init() async {
-    final api = SessionScope.of(context).api;
+    final api = _api = SessionScope.of(context).api;
     unawaited(_loadDuelDone());
     try {
       final s = HuntState.fromJson(await api.post('$_base/hunt/start') as Map<String, dynamic>);
       if (!mounted) return;
       setState(() => _state = s);
       if (s.finished) {
+        _guard.active = false;
         setState(() => _phase = _Phase.end);
       } else if (s.answered > 0) {
         await _nextRound(s.id);
@@ -99,10 +134,11 @@ class _ChasseScreenState extends State<ChasseScreen> {
 
   Future<void> _nextRound(String huntId) async {
     setState(() => _error = '');
+    _guard.active = true;
     try {
       final api = SessionScope.of(context).api;
       final r = HuntRound.fromJson(await api.post('/hunts/$huntId/next') as Map<String, dynamic>);
-      if (!mounted) return;
+      if (!mounted || _phase == _Phase.cancelled) return;
       _deadline = widget.now().add(Duration(seconds: r.seconds));
       _sent = false;
       _presence.start();
@@ -136,9 +172,10 @@ class _ChasseScreenState extends State<ChasseScreen> {
     try {
       final body = {'mine': mine, 'presence': _presence.report().toJson()};
       final r = HuntAnswer.fromJson(await api.post('/hunts/${s.id}/answer', body) as Map<String, dynamic>);
+      if (!mounted || _phase == _Phase.cancelled) return;
       _timer?.cancel();
       _presence.stop();
-      if (!mounted) return;
+      if (r.state.finished) _guard.active = false;
       setState(() {
         _result = r;
         _state = r.state;
@@ -148,7 +185,7 @@ class _ChasseScreenState extends State<ChasseScreen> {
       _sent = false;
       await _fail(e);
     }
-    if (mounted) setState(() => _sending = false);
+    if (mounted && _phase != _Phase.cancelled) setState(() => _sending = false);
   }
 
   @override
@@ -158,6 +195,7 @@ class _ChasseScreenState extends State<ChasseScreen> {
       _Phase.load => GameLoading(error: _error, text: 'Ripo prépare tes phrases… (quelques secondes)'),
       _Phase.intro when s != null => _page(_intro(s)),
       _Phase.play when _round != null => _play(_round!),
+      _Phase.cancelled => _page(CancelledView(onRestart: _restart, onBack: () => Navigator.pop(context))),
       _Phase.feedback when _result != null && s != null => _page(
         _feedback(_result!, s),
         chip: '${s.score} / ${s.total}',

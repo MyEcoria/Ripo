@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::ai::Ai;
+use crate::mail::Mailer;
 use crate::presence::Presence;
 
 pub const XP_PER_LEVEL: u32 = 500;
@@ -33,10 +34,90 @@ pub struct User {
     /// Établissement (professeurs).
     #[serde(default)]
     pub school: String,
+    /// Confirmation de l'adresse email en attente ; absente = compte actif.
+    #[serde(default)]
+    pub check: Option<EmailCheck>,
+}
+
+/// Lien de confirmation envoyé par email, pas encore ouvert.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct EmailCheck {
+    pub token: String,
+    /// Fin de validité (secondes Unix).
+    pub expires: u64,
+    /// Dernier envoi (anti-rafale des renvois).
+    pub sent: u64,
 }
 
 fn default_subject() -> String {
     "Français".into()
+}
+
+/// État d'un élève dans une classe.
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum MemberStatus {
+    /// Invité par le professeur, pas encore accepté dans l'app.
+    Invited,
+    /// Élève de la classe : il voit ses devoirs.
+    Active,
+    /// Parti (changement de classe) ou retiré par le professeur.
+    Left,
+    /// A refusé l'invitation.
+    Declined,
+}
+
+/// Un passage d'un élève dans une classe. Une réinvitation ajoute un nouveau passage :
+/// l'historique (arrivées, départs, changements de classe) n'est jamais effacé.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct Member {
+    pub email: String,
+    pub status: MemberStatus,
+    #[serde(default)]
+    pub invited_at: u64,
+    /// Arrivée dans la classe (0 : inscrit avant l'historique, date inconnue).
+    #[serde(default)]
+    pub joined_at: Option<u64>,
+    /// Départ, retrait ou refus.
+    #[serde(default)]
+    pub left_at: Option<u64>,
+    /// Classe quittée pour arriver ici.
+    #[serde(default)]
+    pub from_class: Option<String>,
+    /// Classe rejointe en partant d'ici.
+    #[serde(default)]
+    pub to_class: Option<String>,
+    /// Retiré par le professeur (et non parti de lui-même vers une autre classe).
+    #[serde(default)]
+    pub removed: bool,
+}
+
+impl Member {
+    /// # Nouvelle invitation
+    ///
+    /// ## Example
+    /// `Member::invited("lea@ripo.app", now())`
+    pub fn invited(email: &str, at: u64) -> Member {
+        Member {
+            email: email.to_string(),
+            status: MemberStatus::Invited,
+            invited_at: at,
+            joined_at: None,
+            left_at: None,
+            from_class: None,
+            to_class: None,
+            removed: false,
+        }
+    }
+
+    /// # Élève déjà dans la classe (données de démo, anciennes bases)
+    pub fn active(email: &str, at: Option<u64>) -> Member {
+        Member {
+            status: MemberStatus::Active,
+            joined_at: at,
+            ..Member::invited(email, at.unwrap_or(0))
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -44,7 +125,59 @@ pub struct Class {
     pub id: String,
     pub name: String,
     pub teacher_id: String,
+    /// Matière de la classe : un élève n'est que dans une classe par matière.
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub members: Vec<Member>,
+    /// Ancien format (liste d'adresses) : converti en membres au chargement.
+    #[serde(default, skip_serializing)]
     pub emails: Vec<String>,
+}
+
+impl Class {
+    /// # Passage actuel d'un élève (le plus récent)
+    ///
+    /// ## Returns
+    /// `None` si l'élève n'a jamais été invité dans cette classe.
+    pub fn current(&self, email: &str) -> Option<&Member> {
+        self.members.iter().rev().find(|m| m.email == email)
+    }
+
+    /// # Passage actuel d'un élève, modifiable
+    pub fn current_mut(&mut self, email: &str) -> Option<&mut Member> {
+        self.members.iter_mut().rev().find(|m| m.email == email)
+    }
+
+    /// # L'élève est-il dans cet état aujourd'hui ?
+    pub fn status_of(&self, email: &str) -> Option<MemberStatus> {
+        self.current(email).map(|m| m.status)
+    }
+
+    /// # Passages actuels, un par élève, dans l'ordre d'arrivée
+    pub fn latest(&self) -> Vec<&Member> {
+        let mut out: Vec<&Member> = vec![];
+        for m in &self.members {
+            if let Some(i) = out.iter().position(|x| x.email == m.email) {
+                out.remove(i);
+            }
+            out.push(m);
+        }
+        out
+    }
+
+    /// # Convertit l'ancien format et fixe la matière manquante
+    fn migrate(&mut self, teacher_subject: Option<&str>) {
+        for e in std::mem::take(&mut self.emails) {
+            let e = e.trim().to_lowercase();
+            if self.current(&e).is_none() {
+                self.members.push(Member::active(&e, Some(0)));
+            }
+        }
+        if self.subject.trim().is_empty() {
+            self.subject = teacher_subject.unwrap_or("Français").to_string();
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -98,6 +231,9 @@ pub struct Duel {
     /// Manches quittées puis relancées (une nouvelle question est alors posée).
     #[serde(default)]
     pub restarts: u32,
+    /// Tentative annulée (l'élève a quitté l'app) : nouvelles questions au prochain départ.
+    #[serde(default)]
+    pub fresh: bool,
 }
 
 /// Une manche de « Qui a écrit ça ? » : une phrase, montrée telle quelle ou reformulée.
@@ -127,8 +263,10 @@ pub struct Hunt {
     pub bonus: u32,
     pub finished: bool,
     pub won: bool,
-    /// Phrases abandonnées en quittant la partie (comptées fausses).
+    /// Phrases abandonnées en quittant la partie (comptées fausses), ou parties annulées.
     pub restarts: u32,
+    /// Partie annulée (l'élève a quitté l'app) : nouvelles phrases au prochain départ.
+    pub fresh: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -146,6 +284,7 @@ pub struct Db {
 pub struct AppState {
     pub db: Arc<Mutex<Db>>,
     pub ai: Arc<Ai>,
+    pub mail: Arc<Mailer>,
     pub path: Arc<String>,
 }
 
@@ -207,6 +346,15 @@ impl Db {
             .map_err(|cause| Self::quarantine(path, &cause))?;
         // Ancien format de la chasse (sans manches) : abandonné.
         db.hunts.retain(|_, h| !h.rounds.is_empty());
+        let subjects: HashMap<String, String> = db
+            .users
+            .values()
+            .map(|u| (u.id.clone(), u.subject.clone()))
+            .collect();
+        for c in &mut db.classes {
+            c.migrate(subjects.get(&c.teacher_id).map(|s| s.as_str()));
+        }
+        db.one_class_per_subject();
         Ok(db)
     }
 
@@ -225,6 +373,13 @@ impl Db {
     }
 
     /// Ajoute de l'XP et met à jour la série (un jour d'activité de suite = +1).
+    /// Retire l'XP d'une tentative annulée (sans descendre sous zéro).
+    pub fn remove_xp(&mut self, user_id: &str, xp: u32) {
+        if let Some(u) = self.users.get_mut(user_id) {
+            u.xp = u.xp.saturating_sub(xp);
+        }
+    }
+
     pub fn add_xp(&mut self, user_id: &str, xp: u32) {
         if let Some(u) = self.users.get_mut(user_id) {
             u.xp += xp;
@@ -248,10 +403,34 @@ impl Db {
         }
     }
 
+    /// # Garde une seule classe active par élève et par matière (anciennes bases)
+    ///
+    /// La première classe trouvée est gardée ; dans les suivantes, l'élève est noté parti.
+    fn one_class_per_subject(&mut self) {
+        let mut seen: Vec<(String, String)> = vec![];
+        for c in &mut self.classes {
+            let subject = c.subject.trim().to_lowercase();
+            for m in c
+                .members
+                .iter_mut()
+                .filter(|m| m.status == MemberStatus::Active)
+            {
+                let key = (m.email.clone(), subject.clone());
+                if seen.contains(&key) {
+                    m.status = MemberStatus::Left;
+                    m.left_at = Some(0);
+                    m.removed = true;
+                } else {
+                    seen.push(key);
+                }
+            }
+        }
+    }
+
     pub fn is_member(&self, class_id: &str, email: &str) -> bool {
         self.classes
             .iter()
-            .any(|c| c.id == class_id && c.emails.iter().any(|e| e == email))
+            .any(|c| c.id == class_id && c.status_of(email) == Some(MemberStatus::Active))
     }
 
     pub fn submission(&self, assignment_id: &str, student_id: &str) -> Option<&Submission> {

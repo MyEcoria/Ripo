@@ -110,7 +110,6 @@ img, svg, video, canvas { max-width: 100%; }
 .auth-foot { font-size: 15px; }
 .auth-foot a { display: inline-flex; align-items: center; min-height: 44px; }
 .toggle.plain { font-weight: 400; }
-.hide-sm { display: block; }
 .only-sm { display: none; }
 .prof-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; background: var(--violet); color: #fff; border: 2px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); padding: 28px; }
 .prof-hero .avatar { width: 96px; height: 96px; border-radius: 50%; background: var(--yellow); color: var(--ink); display: flex; align-items: center; justify-content: center; font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; font-size: 36px; flex: none; }

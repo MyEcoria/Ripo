@@ -61,11 +61,34 @@ export interface Assignment {
   hunt_done?: boolean;
 }
 
+/** État d'un élève dans une classe (voir backend/src/classes.rs). */
+export type MemberStatus = "invited" | "active" | "left" | "declined";
+
+export interface ClassMember {
+  email: string;
+  name: string | null;
+  /** L'élève a un compte (connu seulement après qu'il a accepté ; `name` aussi). */
+  account: boolean;
+  status: MemberStatus;
+  /** Dates en secondes Unix. */
+  invited_at: number;
+  joined_at: number | null;
+  left_at: number | null;
+  /** Retiré par le professeur (sinon parti vers `to_class`). */
+  removed: boolean;
+  from_class: string | null;
+  to_class: string | null;
+}
+
 export interface ClassInfo {
   id: string;
   name: string;
-  students: { email: string; name: string | null; joined: boolean }[];
+  subject: string;
+  students: ClassMember[];
 }
+
+/** Élèves inscrits (invitation acceptée et toujours dans la classe). */
+export const inscrits = (c: ClassInfo) => c.students.filter((s) => s.status === "active");
 
 export const formatDate = (iso: string) =>
   iso ? new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) : "";

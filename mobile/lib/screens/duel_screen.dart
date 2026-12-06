@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/client.dart';
 import '../api/game_models.dart';
 import '../api/models.dart';
 import '../app_scope.dart';
+import '../games/test_guard.dart';
 import '../presence/presence.dart';
 import '../speech/dictation.dart';
 import '../theme.dart';
+import '../widgets/cancelled_view.dart';
 import '../widgets/feedback.dart';
 import '../widgets/game_parts.dart';
 import '../widgets/neo_button.dart';
@@ -15,7 +18,7 @@ import '../widgets/neo_card.dart';
 import '../widgets/ripo.dart';
 import 'chasse_screen.dart';
 
-enum _Phase { load, wait, play, done }
+enum _Phase { load, wait, play, done, cancelled }
 
 /// Le duel : deux manches chronométrées (défi puis réplique), à l'écrit ou à l'oral.
 class DuelScreen extends StatefulWidget {
@@ -57,22 +60,59 @@ class _DuelScreenState extends State<DuelScreen> {
   int _left = 60;
   DateTime _deadline = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _timer;
+  ApiClient? _api;
+  AbandonRequest? _abandon;
+  late final TestGuard _guard;
 
   String get _base => '/assignments/${widget.assignmentId}';
 
   @override
   void initState() {
     super.initState();
+    _guard = TestGuard(onLeave: _leave, onResume: () => _abandon?.retry());
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
   @override
   void dispose() {
+    // Retour arrière pendant le test : il est annulé aussi.
+    if (_guard.active) _abandonDuel();
+    _guard.dispose();
     _timer?.cancel();
     _presence.dispose();
     _text.dispose();
     if (_listening) _dictation.stop();
     super.dispose();
+  }
+
+  /// Envoie l'annulation du duel en cours, sans attendre la réponse.
+  void _abandonDuel() {
+    final api = _api;
+    if (api == null) return;
+    _abandon = AbandonRequest(api, '$_base/duel/abandon')..send();
+  }
+
+  /// L'élève a quitté l'appli : tout s'arrête et le test est annulé.
+  void _leave() {
+    _timer?.cancel();
+    _presence.stop();
+    if (_listening) _dictation.stop();
+    _abandonDuel();
+    if (mounted) {
+      setState(() {
+        _listening = false;
+        _phase = _Phase.cancelled;
+      });
+    }
+  }
+
+  void _restart() {
+    _text.clear();
+    setState(() {
+      _phase = _Phase.load;
+      _message = _error = '';
+    });
+    _init();
   }
 
   Future<void> _fail(Object e) async {
@@ -82,9 +122,12 @@ class _DuelScreenState extends State<DuelScreen> {
 
   Future<void> _init() async {
     final session = SessionScope.of(context);
+    _api = session.api;
     try {
       final st = Status.fromJson(await session.api.get('$_base/status') as Map<String, dynamic>);
       if (!mounted) return;
+      // Entre les deux manches, le test est déjà en cours.
+      _guard.active = st.duelRoundsDone == 1;
       setState(() {
         _allowed = st.assignment.answerMode;
         _kind = st.assignment.kind;
@@ -107,7 +150,11 @@ class _DuelScreenState extends State<DuelScreen> {
       if (!mounted) return;
       final r = DuelRound.fromJson(await api.post('$_base/duel/start') as Map<String, dynamic>);
       if (!mounted) return;
-      if (r.done) return setState(() => _phase = _Phase.done);
+      if (r.done) {
+        _guard.active = false;
+        return setState(() => _phase = _Phase.done);
+      }
+      _guard.active = true;
       _deadline = widget.now().add(Duration(seconds: r.remaining));
       _text.clear();
       _presence.start();
@@ -160,9 +207,10 @@ class _DuelScreenState extends State<DuelScreen> {
       final api = SessionScope.of(context).api;
       final body = {'answer': _text.text, 'presence': _presence.report().toJson()};
       final r = DuelAnswer.fromJson(await api.post('$_base/duel/answer', body) as Map<String, dynamic>);
+      if (!mounted || _phase == _Phase.cancelled) return;
       _timer?.cancel();
       _presence.stop();
-      if (!mounted) return;
+      if (r.done) _guard.active = false;
       setState(() {
         if (r.done) {
           _phase = _Phase.done;
@@ -185,6 +233,11 @@ class _DuelScreenState extends State<DuelScreen> {
   @override
   Widget build(BuildContext context) {
     if (_phase == _Phase.load) return GameLoading(error: _error);
+    if (_phase == _Phase.cancelled) {
+      return GamePage(
+        child: CancelledView(onRestart: _restart, onBack: () => Navigator.pop(context)),
+      );
+    }
     final done = _phase == _Phase.done;
     return GamePage(
       title: done ? 'Défi terminé' : 'Manche $_round sur 2',

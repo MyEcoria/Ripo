@@ -4,6 +4,7 @@ import 'api/client.dart';
 import 'api/server_address.dart';
 import 'app_scope.dart';
 import 'auth/session.dart';
+import 'deep_link.dart';
 import 'screens/connexion_screen.dart';
 import 'screens/devoirs_screen.dart';
 import 'theme.dart';
@@ -56,10 +57,22 @@ class _RipoAppState extends State<RipoApp> {
       title: 'Ripo',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      home: ListenableBuilder(
-        listenable: widget.session,
-        builder: (_, _) => widget.session.user == null ? const ConnexionScreen() : const DevoirsScreen(),
-      ),
+      onGenerateRoute: _route,
+      onUnknownRoute: (_) => _home(),
+      onGenerateInitialRoutes: (name) => [_home(), ?deepLinkRoute(name)],
     ),
   );
+
+  /// Écran d'accueil : Connexion ou Devoirs selon la session.
+  Route<void> _home() => MaterialPageRoute<void>(
+    settings: const RouteSettings(name: '/'),
+    builder: (_) => ListenableBuilder(
+      listenable: widget.session,
+      builder: (_, _) => widget.session.user == null ? const ConnexionScreen() : const DevoirsScreen(),
+    ),
+  );
+
+  /// Route nommée : accueil ou lien profond ; null laisse `onUnknownRoute` répondre.
+  Route<void>? _route(RouteSettings settings) =>
+      settings.name == '/' ? _home() : deepLinkRoute(settings.name);
 }

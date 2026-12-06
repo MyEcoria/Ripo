@@ -67,3 +67,31 @@ Future<void> tapText(WidgetTester tester, String label) async {
   await tester.tap(find.text(label));
   await settle(tester);
 }
+
+/// Fait passer l'appli par les états de cycle de vie réels qui mènent à `target`.
+void goTo(WidgetTester tester, AppLifecycleState target) {
+  const away = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
+  final steps = target == AppLifecycleState.resumed
+      ? [
+          if (tester.binding.lifecycleState == AppLifecycleState.paused) AppLifecycleState.hidden,
+          if (tester.binding.lifecycleState != AppLifecycleState.inactive) AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]
+      : away.sublist(0, away.indexOf(target) + 1);
+  for (final s in steps) {
+    tester.binding.handleAppLifecycleStateChanged(s);
+  }
+}
+
+/// Simule la sortie de l'appli vers `s` ; `back` la ramène ensuite au premier plan
+/// (les frames sont coupées tant qu'elle est en pause).
+Future<void> leave(
+  WidgetTester tester, [
+  AppLifecycleState s = AppLifecycleState.paused,
+  bool back = true,
+]) async {
+  goTo(tester, s);
+  await tester.idle();
+  if (back) goTo(tester, AppLifecycleState.resumed);
+  await settle(tester);
+}

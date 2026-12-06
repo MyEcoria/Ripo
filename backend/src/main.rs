@@ -1,7 +1,10 @@
+mod account;
 mod ai;
 mod auth;
+mod classes;
 mod db;
 mod hunt;
+mod mail;
 mod presence;
 mod routes;
 
@@ -39,6 +42,7 @@ fn seed(db: &mut Db) {
             String::new()
         },
         school: String::new(),
+        check: None,
     };
     let teacher = mk("Mme Martin", "prof@ripo.app", Role::Teacher);
     let student = mk("Léa", "eleve@ripo.app", Role::Student);
@@ -46,11 +50,12 @@ fn seed(db: &mut Db) {
         id: new_id(),
         name: "2de B".into(),
         teacher_id: teacher.id.clone(),
-        emails: vec![
-            student.email.clone(),
-            "camille@ripo.app".into(),
-            "noah@ripo.app".into(),
-        ],
+        subject: "Français".into(),
+        members: [student.email.as_str(), "camille@ripo.app", "noah@ripo.app"]
+            .iter()
+            .map(|e| Member::active(e, Some(now())))
+            .collect(),
+        emails: vec![],
     };
     let mk_a = |kind: &str, title: &str, instr: &str, due: &str| Assignment {
         id: new_id(),
@@ -85,6 +90,22 @@ fn seed(db: &mut Db) {
 #[tokio::main]
 async fn main() {
     let _ = dotenvy::dotenv(); // charge backend/.env s'il existe
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--test-email") {
+        let Some(to) = args.get(2) else {
+            eprintln!("Usage : ripo-backend --test-email <adresse>");
+            std::process::exit(2);
+        };
+        let m = mail::Mailer::from_env();
+        match m.send_now(to, mail::test_mail(&m)).await {
+            Ok(()) => println!("Email de test accepté par le serveur SMTP."),
+            Err(e) => {
+                eprintln!("Échec de l'envoi : {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let path = std::env::var("RIPO_DATA").unwrap_or_else(|_| "data.json".into());
     let mut db = Db::load(&path);
     if seed_enabled() {
@@ -100,9 +121,19 @@ async fn main() {
             "désactivée (mode repli local)".to_string()
         }
     );
+    let mail = mail::Mailer::from_env();
+    println!(
+        "Emails : {}",
+        if mail.enabled() {
+            "activés (SMTP)"
+        } else {
+            "désactivés (SMTP_HOST vide)"
+        }
+    );
     let state = AppState {
         db: Arc::new(Mutex::new(db)),
         ai: Arc::new(ai),
+        mail: Arc::new(mail),
         path: Arc::new(path),
     };
     let app = routes::router(state)

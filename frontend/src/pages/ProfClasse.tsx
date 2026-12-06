@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { post } from "../api";
 import { useAuth } from "../auth";
 import { TeacherBar } from "../ui";
-import { isEmail } from "./AuthParts";
+import { nouvellesAdresses } from "../emails";
 
 export default function ProfClasse() {
   const { user } = useAuth();
@@ -15,13 +15,9 @@ export default function ProfClasse() {
   const [classeId, setClasseId] = useState<string | null>(null);
 
   const ajouter = async () => {
-    const mots = saisie.split(/[\s,;]+/).filter(Boolean);
-    if (!mots.length) return setErreur("Écrivez l’adresse email d’un élève.");
-    const mauvais = mots.find((m) => !isEmail(m));
-    if (mauvais) return setErreur("Adresse non valide : " + mauvais);
-    const connus = emails.map((m) => m.toLowerCase());
-    const neufs = mots.filter((m, i) => !connus.includes(m.toLowerCase()) && mots.findIndex((x) => x.toLowerCase() === m.toLowerCase()) === i);
-    if (!neufs.length) return setErreur("Cet élève est déjà dans la liste.");
+    const r = nouvellesAdresses(saisie, emails);
+    if ("erreur" in r) return setErreur(r.erreur);
+    const neufs = r.neufs;
     if (classeId) {
       try { await post(`/classes/${classeId}/invite`, { emails: neufs }); } catch (e) { return setErreur((e as Error).message); }
     }
@@ -80,7 +76,7 @@ export default function ProfClasse() {
           <div className="card violet o-prev" style={{ padding: 20 }}>
             <div className="small">Invitation · {user!.subject}</div>
             <div style={{ fontFamily: "Bricolage Grotesque", fontWeight: 700, fontSize: 23, lineHeight: 1.2, overflowWrap: "anywhere" }}>{user!.name} vous invite à rejoindre la classe {nomApercu}</div>
-            <div className="muted">Créez votre compte avec cette adresse email pour retrouver les devoirs de la classe. Si vous avez déjà un compte, vous rejoignez la classe automatiquement.</div>
+            <div className="muted">Installez l'app Ripo et créez votre compte avec cette adresse email (ou ouvrez l'app si vous en avez déjà un) : l'invitation vous attend dans l'onglet Devoirs. Acceptez-la pour rejoindre la classe.</div>
             <Link to="/inscription" className="btn flat" style={{ alignSelf: "flex-start", minHeight: 44, borderRadius: 12, background: "var(--yellow)" }}>Créer mon compte élève</Link>
           </div>
           <div className="err o-act" aria-live="polite">{message}</div>

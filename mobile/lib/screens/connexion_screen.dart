@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../api/server_address.dart';
 import '../app_scope.dart';
+import '../auth/session.dart';
 import '../theme.dart';
 import '../widgets/feedback.dart';
 import '../widgets/neo_button.dart';
@@ -24,6 +25,20 @@ class _ConnexionScreenState extends State<ConnexionScreen> {
   final _password = TextEditingController();
   String _error = '';
   bool _busy = false;
+  bool _unconfirmed = false;
+  String _info = '';
+
+  String? _prefilled;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final pending = SessionScope.of(context).pendingConfirmation;
+    if (pending != null && pending.email != _prefilled) {
+      _prefilled = pending.email;
+      _email.text = pending.email;
+    }
+  }
 
   @override
   void dispose() {
@@ -39,13 +54,29 @@ class _ConnexionScreenState extends State<ConnexionScreen> {
     setState(() {
       _busy = true;
       _error = '';
+      _info = '';
+      _unconfirmed = false;
     });
     try {
       await session.login(_email.text.trim(), _password.text);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _unconfirmed = e.status == 403 && e.message != teacherRefusal;
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resend() async {
+    final session = SessionScope.of(context);
+    try {
+      await session.resendConfirmation(_email.text.trim());
+      if (mounted) setState(() => _info = 'Email renvoyé.');
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
     }
   }
 
@@ -62,16 +93,28 @@ class _ConnexionScreenState extends State<ConnexionScreen> {
           keyboard: TextInputType.emailAddress,
           hint: 'prenom.nom@exemple.fr',
           autofill: const [AutofillHints.email],
-          onChanged: () => setState(() => _error = ''),
+          onChanged: () => setState(() {
+            _error = '';
+            _unconfirmed = false;
+            _info = '';
+          }),
         ),
         LabeledField(
           label: 'Mot de passe',
           controller: _password,
           obscure: true,
           autofill: const [AutofillHints.password],
-          onChanged: () => setState(() => _error = ''),
+          onChanged: () => setState(() {
+            _error = '';
+            _unconfirmed = false;
+            _info = '';
+          }),
         ),
+        if (SessionScope.of(context).pendingConfirmation != null)
+          const Text('Connecte-toi pour activer ton compte.', style: Txt.body),
         ErrorText(_error),
+        if (_unconfirmed) LinkButton("Renvoyer l'email de confirmation", onPressed: _resend),
+        if (_info.isNotEmpty) Text(_info, style: Txt.body),
         NeoButton.primary(label: 'Me connecter', onPressed: _busy ? null : _submit),
       ],
     ),

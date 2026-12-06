@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/feedback.dart';
 import '../widgets/neo_button.dart';
 import 'auth_frame.dart';
+import 'check_email_screen.dart';
 
 /// Premier message d'erreur de saisie, ou '' si tout est valide.
 String checkSignup({
@@ -60,13 +61,14 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     final nav = Navigator.of(context);
     setState(() => _busy = true);
     try {
-      await session.register(
+      final pending = await session.register(
         firstName: _first.text.trim(),
         lastName: _last.text.trim(),
         email: _email.text.trim(),
         password: _password.text,
       );
-      nav.popUntil((r) => r.isFirst);
+      if (pending == null) return nav.popUntil((r) => r.isFirst);
+      await nav.pushReplacement(MaterialPageRoute<void>(builder: (_) => CheckEmailScreen(email: pending)));
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {

@@ -14,8 +14,10 @@ export interface RegisterInput {
 interface Ctx {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<User>;
-  register: (b: RegisterInput) => Promise<User>;
+  /** `confirmToken` : jeton du lien de confirmation, qui active le compte à cette connexion. */
+  login: (email: string, password: string, confirmToken?: string) => Promise<User>;
+  /** Crée le compte ; renvoie `null` si l'adresse doit d'abord être confirmée par email. */
+  register: (b: RegisterInput) => Promise<User | null>;
   logout: () => void;
   refresh: () => Promise<void>;
 }
@@ -83,8 +85,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         loading,
         refresh,
-        login: async (email, password) => enter(await post("/auth/login", { email, password })),
-        register: async (b) => enter(await post("/auth/register", b)),
+        login: async (email, password, confirmToken) =>
+          enter(await post("/auth/login", { email, password, ...(confirmToken ? { confirm_token: confirmToken } : {}) })),
+        register: async (b) => {
+          const r = await post("/auth/register", b);
+          return r.pending ? null : enter(r);
+        },
         logout: () => {
           setToken(null);
           setUser(null);
